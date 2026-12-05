@@ -23,13 +23,31 @@
   "react-native": "./dist/esm/index.universal.js",
   "exports": {
     ".": {
+      "browser": {
+        "types": "./dist/types/index.browser.d.ts",
+        "default": "./dist/esm/index.browser.js"
+      },
+      "worker": {
+        "types": "./dist/types/index.browser.d.ts",
+        "default": "./dist/esm/index.browser.js"
+      },
+      "deno": {
+        "types": "./dist/types/index.universal.d.ts",
+        "default": "./dist/esm/index.universal.js"
+      },
+      "bun": {
+        "types": "./dist/types/index.universal.d.ts",
+        "default": "./dist/esm/index.universal.js"
+      },
+      "node": {
+        "types": "./dist/types/index.node.d.ts",
+        "default": "./dist/esm/index.node.js"
+      },
+      "react-native": {
+        "types": "./dist/types/index.universal.d.ts",
+        "default": "./dist/esm/index.universal.js"
+      },
       "types": "./dist/types/index.d.ts",
-      "browser": "./dist/esm/index.browser.js",
-      "worker": "./dist/esm/index.browser.js",
-      "deno": "./dist/esm/index.universal.js",
-      "bun": "./dist/esm/index.universal.js",
-      "node": "./dist/esm/index.node.js",
-      "react-native": "./dist/esm/index.universal.js",
       "default": "./dist/esm/index.universal.js"
     },
     "./transports/file": {
