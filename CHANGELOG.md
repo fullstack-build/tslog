@@ -2,15 +2,18 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [5.5.1] - Unreleased
+## [5.5.1] - 2026-12-10
 
 ### Added
 - **Axiom integration example** (#397) — README and RECIPES §7d show shipping JSON logs to Axiom with the built-in `httpTransport` (dataset ingest URL on the region's edge domain, API token, `json.timeKey: "_time"`). Thanks @c-ehrlich.
 
 ### Fixed
 - **Nested dates in throttle keys** (#398) — the default `tslog/throttle` key digested a `Date` inside an object or array as `{}`, so two logs that differed only in a nested date shared a key and the second was dropped. Nested dates now digest by their timestamp. Thanks @fbirds5230.
-- **Nested errors, `Map`, `Set`, `RegExp`, `URL` and `bigint` in throttle keys** — the same gap remained for other values: a nested `Error` (any name or message), `Map`, `Set`, `RegExp` or `URL` digested as `{}`, and a nested `1n` like the number `1`, so a log differing only in one of them was dropped as a repeat. Errors now digest by name and message at any depth (as top-level errors already did), maps and sets by their entries, regexes by source and flags, URLs by `href`, and a bigint stays distinct from the equal number. An error whose `name` or `message` getter throws no longer makes the log call throw.
-- **Per-runtime types for the root export** (#399) — the root `tslog` export listed a single `types` entry first, so TypeScript always resolved the universal declarations even though Node loads the Node entry and browsers the browser entry. Each runtime condition now carries its own declarations. Type-checking only: under `nodenext`/`node16` (or `customConditions` naming `node`, `browser` or `worker`) the root now exposes that entry's environment factory, so `import { createNodeEnvironment } from "tslog"` type-checks where it was TS2305, and `createUniversalEnvironment`/`selectEnvironment` become a compile error where they previously type-checked and then failed at runtime in Node. Bun projects type-checking with `nodenext` should add `customConditions: ["bun"]`. Thanks @imssurya.
+- **Nested errors, `Map`, `Set`, `RegExp`, `URL` and `bigint` in throttle keys** (#402) — the same gap remained for other values: a nested `Error` (any name or message), `Map`, `Set`, `RegExp` or `URL` digested as `{}`, and a nested `1n` like the number `1`, so a log differing only in one of them was dropped as a repeat. Errors now digest by name and message at any depth (as top-level errors already did), maps and sets by their entries, regexes by source and flags, URLs by `href`, and a bigint stays distinct from the equal number. An error whose `name` or `message` getter throws no longer makes the log call throw.
+- **Per-runtime types for the root export** (#399, #403) — the root `tslog` export listed a single `types` entry first, so TypeScript always resolved the universal declarations even though Node loads the Node entry and browsers the browser entry. Each runtime condition now carries its own declarations. Type-checking only: under `nodenext`/`node16` (or `customConditions` naming `node`, `browser` or `worker`) the root now exposes that entry's environment factory, so `import { createNodeEnvironment } from "tslog"` type-checks where it was TS2305, and `createUniversalEnvironment`/`selectEnvironment` become a compile error where they previously type-checked and then failed at runtime in Node. Bun projects type-checking with `nodenext` should add `customConditions: ["bun"]`. Thanks @imssurya.
+
+### Dependencies
+- Development dependency updates only; tslog has no runtime dependencies, so the published package is unaffected: `cross-spawn` 7.0.6 → 7.1.2 (#400), `terser` 5.51.2 → 5.51.4 (#401), and `minimatch` 11.0.5 → 11.0.12 in the `np` → `ignore-walk` chain (high-severity advisories GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75). The docs site overrides `css-what` to 8.1.0 (moderate advisories via Astro's `svgo`; 8.x only drops CommonJS). `npm audit` reports no vulnerabilities in the root project or in `docs/`.
 
 ## [5.5.0] - 2026-11-09
 
