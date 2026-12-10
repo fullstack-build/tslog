@@ -90,6 +90,34 @@ describe("throttle (M4.7)", () => {
     expect(metaOf(logs[1]).repeated).toBe(1);
   });
 
+  test("different nested dates pass through while equal timestamps collapse", () => {
+    const clock = fakeClock();
+    const { logger, logs } = createTestLogger();
+    logger.use(throttle({ windowMs: 1000, now: clock.now }));
+
+    logger.info({ at: new Date(1234) }, "completed");
+    logger.info({ at: new Date(1234) }, "completed");
+    logger.info({ at: new Date(5678) }, "completed");
+
+    expect(logs).toHaveLength(2);
+    expect(metaOf(logs[1]).repeated).toBe(1);
+  });
+
+  test("logs differing only in a nested Error both pass while identical ones collapse", () => {
+    const clock = fakeClock();
+    const { logger, logs } = createTestLogger();
+    logger.use(throttle({ windowMs: 1000, now: clock.now }));
+
+    logger.error("job failed", { err: new Error("timeout") });
+    logger.error("job failed", { err: new Error("timeout") }); // same name + message → suppressed
+    logger.error("job failed", { err: new Error("connection refused") });
+    logger.error("job failed", { err: new TypeError("connection refused") });
+
+    expect(logs).toHaveLength(3);
+    expect(metaOf(logs[1]).repeated).toBe(1);
+    expect(metaOf(logs[2]).repeated).toBeUndefined();
+  });
+
   test("off by default — no throttle middleware means no effect", () => {
     const { logger, logs } = createTestLogger();
 
@@ -237,6 +265,111 @@ describe("throttle (M4.7)", () => {
       // Exercises stableStringify's null branch and the `String(value)` path for nested non-strings.
       expect(keyFor({ x: null, y: 5, z: true })).toBe(keyFor({ z: true, y: 5, x: null }));
       expect(keyFor({ x: null })).not.toBe(keyFor({ x: 0 }));
+    });
+
+    test("dates inside nested arrays retain their timestamp and type", () => {
+      const key = keyFor({ nested: [new Date(1234)] });
+      expect(key).toBe(keyFor({ nested: [new Date(1234)] }));
+      expect(key).not.toBe(keyFor({ nested: [new Date(5678)] }));
+      expect(key).not.toBe(keyFor({ nested: [1234] }));
+      expect(key).not.toBe(keyFor({ nested: ["d:1234"] }));
+      expect(key).not.toBe(keyFor({ nested: [{}] }));
+    });
+
+    test("nested errors tag by name + message, like top-level ones", () => {
+      const key = keyFor({ err: new Error("boom") });
+      expect(key).toBe(keyFor({ err: new Error("boom") }));
+      expect(key).not.toBe(keyFor({ err: new Error("bang") }));
+      expect(key).not.toBe(keyFor({ err: new TypeError("boom") }));
+      expect(key).not.toBe(keyFor({ err: {} }));
+      expect(key).not.toBe(keyFor({ err: 'e:"Error":"boom"' }));
+      // Name and message are quoted, so a ":" moving between them cannot collide.
+      const split = (name: string, message: string): Error => Object.assign(new Error(message), { name });
+      expect(keyFor({ err: split("A:B", "c") })).not.toBe(keyFor({ err: split("A", "B:c") }));
+      expect(keyFor(split("A:B", "c"))).not.toBe(keyFor(split("A", "B:c")));
+      // Only name + message count, as at the top level: `cause` and own props such as `code` do not.
+      expect(key).toBe(keyFor({ err: new Error("boom", { cause: new Error("root") }) }));
+      expect(key).toBe(keyFor({ err: Object.assign(new Error("boom"), { code: "E1" }) }));
+      expect(keyFor(new Error("boom"))).toBe(keyFor(Object.assign(new Error("boom"), { code: "E1" })));
+    });
+
+    test("an error whose message getter throws digests instead of throwing", () => {
+      const hostile = (): Error =>
+        Object.defineProperty(new Error(), "message", {
+          get(): string {
+            throw new Error("no message for you");
+          },
+        });
+      expect(keyFor(hostile())).toBe(keyFor(hostile()));
+      expect(keyFor({ err: hostile() })).toBe(keyFor({ err: hostile() }));
+      expect(keyFor({ err: hostile() })).not.toBe(keyFor({ err: new Error("") }));
+    });
+
+    test("an error that references itself through its message terminates", () => {
+      const err = new Error("x");
+      Object.defineProperty(err, "message", { value: { err } });
+      expect(keyFor({ err })).toBe(keyFor({ err }));
+    });
+
+    test("nested Map and Set digest their entries in insertion order", () => {
+      const map = keyFor({ m: new Map([["a", 1]]) });
+      expect(map).toBe(keyFor({ m: new Map([["a", 1]]) }));
+      expect(map).not.toBe(keyFor({ m: new Map([["a", 2]]) }));
+      expect(map).not.toBe(keyFor({ m: new Map([["b", 1]]) }));
+      expect(map).not.toBe(keyFor({ m: new Map() }));
+      expect(map).not.toBe(keyFor({ m: {} }));
+      expect(map).not.toBe(keyFor({ m: [["a", 1]] }));
+      expect(keyFor(new Map([["a", 1]]))).not.toBe(keyFor(new Map([["a", 2]])));
+      // Keys are digested by value, so a number key differs from its string form.
+      expect(keyFor({ m: new Map([[1, "x"]]) })).not.toBe(keyFor({ m: new Map([["1", "x"]]) }));
+
+      const set = keyFor({ s: new Set([1, 2]) });
+      expect(set).toBe(keyFor({ s: new Set([1, 2]) }));
+      expect(set).not.toBe(keyFor({ s: new Set([1, 3]) }));
+      expect(set).not.toBe(keyFor({ s: new Set([2, 1]) }));
+      expect(set).not.toBe(keyFor({ s: [1, 2] }));
+      expect(set).not.toBe(keyFor({ s: new Map([[1, 2]]) }));
+      expect(keyFor({ s: new Set() })).not.toBe(keyFor({ s: new Map() }));
+    });
+
+    test("a Map or Set subclass that overrides iteration still digests its real entries", () => {
+      class Opaque<K, V> extends Map<K, V> {
+        override forEach(): void {
+          throw new Error("no iteration");
+        }
+      }
+      expect(keyFor({ m: new Opaque([["a", 1]]) })).toBe(keyFor({ m: new Map([["a", 1]]) }));
+    });
+
+    test("self-containing Map and Set terminate", () => {
+      const map = new Map<string, unknown>([["name", "root"]]);
+      map.set("self", map);
+      const set = new Set<unknown>(["root"]);
+      set.add(set);
+      expect(keyFor({ map })).toBe(keyFor({ map }));
+      expect(keyFor({ set })).toBe(keyFor({ set }));
+    });
+
+    test("nested RegExp and URL digest by source + flags and href", () => {
+      const re = keyFor({ re: /a+/g });
+      expect(re).toBe(keyFor({ re: /a+/g }));
+      expect(re).not.toBe(keyFor({ re: /a+/i }));
+      expect(re).not.toBe(keyFor({ re: /b+/g }));
+      expect(re).not.toBe(keyFor({ re: "/a+/g" }));
+      expect(re).not.toBe(keyFor({ re: {} }));
+
+      const url = keyFor({ url: new URL("https://example.com/a") });
+      expect(url).toBe(keyFor({ url: new URL("https://example.com/a") }));
+      expect(url).not.toBe(keyFor({ url: new URL("https://example.com/b") }));
+      expect(url).not.toBe(keyFor({ url: "https://example.com/a" }));
+      expect(url).not.toBe(keyFor({ url: {} }));
+    });
+
+    test("a nested bigint differs from the equal number", () => {
+      expect(keyFor({ n: 1n })).toBe(keyFor({ n: 1n }));
+      expect(keyFor({ n: 1n })).not.toBe(keyFor({ n: 1 }));
+      expect(keyFor({ n: 1n })).not.toBe(keyFor({ n: 2n }));
+      expect(keyFor({ n: 1n })).not.toBe(keyFor({ n: "1n" }));
     });
 
     test("depth beyond the cap collapses to an ellipsis placeholder", () => {
