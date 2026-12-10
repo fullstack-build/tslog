@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [5.5.1] - Unreleased
+
+### Added
+- **Axiom integration example** (#397) — README and RECIPES §7d show shipping JSON logs to Axiom with the built-in `httpTransport` (dataset ingest URL on the region's edge domain, API token, `json.timeKey: "_time"`). Thanks @c-ehrlich.
+
+### Fixed
+- **Nested dates in throttle keys** (#398) — the default `tslog/throttle` key digested a `Date` inside an object or array as `{}`, so two logs that differed only in a nested date shared a key and the second was dropped. Nested dates now digest by their timestamp. Thanks @fbirds5230.
+- **Nested errors, `Map`, `Set`, `RegExp`, `URL` and `bigint` in throttle keys** — the same gap remained for other values: a nested `Error` (any name or message), `Map`, `Set`, `RegExp` or `URL` digested as `{}`, and a nested `1n` like the number `1`, so a log differing only in one of them was dropped as a repeat. Errors now digest by name and message at any depth (as top-level errors already did), maps and sets by their entries, regexes by source and flags, URLs by `href`, and a bigint stays distinct from the equal number. An error whose `name` or `message` getter throws no longer makes the log call throw.
+
 ## [5.5.0] - 2026-11-09
 
 ### Added
