@@ -113,9 +113,14 @@ const { Logger, log } = require("tslog");
 import { Logger, log } from "tslog";
 ```
 
-The package root (`tslog`) resolves, via conditional exports, to the universal build, which auto-detects
-Node, browsers, Deno, Bun, React Native, and workers at construction time. The named exports are unchanged: `Logger`,
-`BaseLogger`, the ready-made `log` instance, and all interface/enum types.
+The package root (`tslog`) picks its entry via conditional exports: the `node` condition loads the Node build,
+`browser`/`worker` the browser build, and everything else (Deno, Bun, React Native, the `default` fallback) the
+universal build, which auto-detects the runtime at construction time. Each condition carries the matching
+declarations; a type-checker with no runtime condition (e.g. `moduleResolution: "bundler"` without
+`customConditions`) falls back to the universal ones. Add `customConditions: ["browser"]` or `["node"]` (Bun on
+`nodenext`: `["bun"]`) to type-check against the entry your code actually loads. The named exports are unchanged:
+`Logger`, `BaseLogger`, the ready-made `log` instance, and all interface/enum types; only the environment factory
+differs per entry (`createNodeEnvironment`, `createBrowserEnvironment`, or `createUniversalEnvironment`/`selectEnvironment`).
 
 ---
 
