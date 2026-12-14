@@ -377,10 +377,10 @@ Resolution runs automatically outside production (`NODE_ENV !== "production"`) o
     // _logMeta carries requestId
     log.info("handling request");
     await doWork();
-  });
 
-  // read active context fields (e.g. for OTel span correlation)
-  const { requestId } = log.getContext();
+    // read active context fields (e.g. for OTel span correlation)
+    const requestId = log.getContext()?.requestId;
+  });
   ```
 
   `runInContext` propagates on Node, Deno, and Bun automatically. On runtimes where `AsyncLocalStorage` cannot be auto-resolved — most notably Cloudflare Workers — inject one via the `contextStorage` setting (requires the `nodejs_als` or `nodejs_compat` compatibility flag):
