@@ -673,7 +673,7 @@ handy for OTel span correlation or passing ids into a transport encoder:
 
 ```ts
 await log.runInContext({ requestId: "abc" }, async () => {
-  const { requestId } = log.getContext();
+  const requestId = log.getContext()?.requestId;
   log.info("handling", { requestId });
 });
 ```
