@@ -88,6 +88,24 @@ describe("httpTransport", () => {
     expect(calls[0].init.headers["content-type"]).toBe("application/custom");
   });
 
+  test("a capitalized Content-Type header overrides the default instead of duplicating it", async () => {
+    const { calls, fetchImpl } = makeFakeFetch();
+    const transport = httpTransport({
+      url: "https://logs.example/ingest",
+      headers: { "Content-Type": "application/custom" },
+      batchSize: 1,
+      fetchImpl,
+    });
+
+    transport.write(record, '{"a":1}');
+    await transport.flush?.();
+
+    // HTTP header names are case-insensitive: the request must carry exactly one
+    // content-type, the caller's, not the default plus the override.
+    expect(calls[0].init.headers).toEqual({ "Content-Type": "application/custom" });
+    expect(new Headers(calls[0].init.headers).get("content-type")).toBe("application/custom");
+  });
+
   test("network errors are isolated: write/flush never throw, onError is notified with the batch", async () => {
     const { calls, fetchImpl } = makeFakeFetch({ fail: true });
     const seen: { error: unknown; lines: readonly string[] }[] = [];

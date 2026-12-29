@@ -269,9 +269,12 @@ export function httpTransport<LogObj>(options: IHttpTransportOptions<LogObj>): H
         await backoff(attempt - 1);
       }
       try {
+        // Header names are case-insensitive: a caller-supplied "Content-Type" must replace the
+        // default, not sit next to a lowercase "content-type" (fetch would combine the two).
+        const hasContentType = Object.keys(headers).some((key) => key.toLowerCase() === "content-type");
         const init: HttpRequestInit = {
           method: "POST",
-          headers: { "content-type": contentType, ...headers },
+          headers: hasContentType ? { ...headers } : { "content-type": contentType, ...headers },
           body,
         };
         const signal = attemptSignal();
