@@ -185,7 +185,7 @@
   "overrides": {
     "tmp": "^0.2.7",
     "ignore-walk": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.31"
     }
   },
   "sideEffects": false,
