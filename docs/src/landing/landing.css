@@ -947,7 +947,6 @@ svg .r {
   background: var(--card);
 }
 .request .file .bar,
-.browser,
 .driver {
   display: flex;
   justify-content: space-between;
@@ -957,21 +956,18 @@ svg .r {
   white-space: nowrap;
 }
 .request .bar span,
-.browser span,
 .driver span {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--faint);
   font: 0.8rem/1.7rem var(--f-sans);
 }
-.browser,
 .driver {
   border: 1px dashed var(--rule-2);
   border-radius: 10px;
   color: var(--mut);
   transition: border-color 0.3s;
 }
-.browser b,
 .driver b {
   flex: none;
 }
@@ -1237,7 +1233,7 @@ svg .r {
     padding-top: 0;
   }
   .js .track {
-    height: 280vh;
+    height: 330vh;
   }
   .js .request .pin {
     position: sticky;

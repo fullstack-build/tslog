@@ -136,18 +136,21 @@ const pinned = matchMedia("(min-width: 72rem) and (min-height: 46rem) and (prefe
 // One entry per moment: scroll position, caption, how far each request is and has been (0 is the browser, 5 the driver).
 const moments: [from: number, beat: number, at: [number, number], reach: [number, number]][] = [
   [0, 0, [0, 0], [0, 0]],
-  [0.04, 0, [1, 0], [1, 0]],
-  [0.09, 0, [1, 1], [1, 1]],
-  [0.17, 1, [2, 1], [2, 1]],
-  [0.23, 1, [3, 1], [3, 1]],
-  [0.29, 1, [3, 2], [3, 2]],
-  [0.35, 1, [3, 3], [3, 3]],
-  [0.41, 1, [4, 3], [5, 3]],
-  [0.47, 1, [1, 3], [5, 3]],
-  [0.54, 2, [1, 4], [5, 5]],
-  [0.61, 2, [1, 1], [5, 5]],
-  [0.68, 3, [1, 1], [5, 5]],
-  [0.83, 4, [1, 1], [5, 5]],
+  [0.04, 0, [0, 0], [0, 0]],
+  [0.1, 1, [1, 0], [1, 0]],
+  [0.16, 1, [1, 0], [1, 0]],
+  [0.21, 1, [1, 1], [1, 1]],
+  [0.26, 1, [2, 1], [2, 1]],
+  [0.31, 1, [3, 1], [3, 1]],
+  [0.36, 1, [3, 2], [3, 2]],
+  [0.41, 1, [3, 3], [3, 3]],
+  [0.46, 1, [4, 3], [5, 3]],
+  [0.51, 1, [1, 3], [5, 3]],
+  [0.57, 2, [0, 4], [5, 5]],
+  [0.63, 2, [0, 1], [5, 5]],
+  [0.68, 2, [0, 0], [5, 5]],
+  [0.74, 3, [0, 0], [5, 5]],
+  [0.86, 4, [0, 0], [5, 5]],
 ];
 const sources = all("[data-src]", app);
 let moment = -1;
@@ -192,11 +195,11 @@ function showMoment(index: number) {
   });
   for (const row of sources) {
     row.classList.toggle("lit", row.dataset.src === line);
-    row.classList.toggle("bad-line", index === 9);
+    row.classList.toggle("bad-line", index === 11 || index === 13);
   }
-  request.classList.toggle("failed", index >= 9);
-  request.classList.toggle("joined", index >= 11);
-  request.classList.toggle("exact", index >= 12);
+  request.classList.toggle("failed", index >= 11);
+  request.classList.toggle("joined", index >= 14);
+  request.classList.toggle("exact", index >= 15);
 }
 function followRequest() {
   if (!pinned.matches) return;

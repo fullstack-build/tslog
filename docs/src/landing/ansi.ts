@@ -39,7 +39,7 @@ export function toRecords(output: string, marks: string[]): string[] {
   const json = output.startsWith("{");
   // A pretty record starts with its timestamp or request id; JSON has one record per line.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC starts every ANSI sequence
-  const records = json ? output.split("\n") : output.split(/\n(?=\u001b\[37m\d{4}-|req_\d)/);
+  const records = json ? output.split("\n") : output.split(/\n(?=(?:\u001b\[\d+m)*(?:\d{4}-|req_\d))/);
   return records.map((r) => {
     let html = json ? jsonToHtml(r) : ansiToHtml(r);
     for (const m of marks) html = html.replaceAll(m, `<mark>${m}</mark>`);

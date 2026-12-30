@@ -2,7 +2,7 @@
  * Refreshes everything the landing page says about tslog that can be measured:
  *
  *  - src/landing/captures.json: what the built library prints for every demo in src/landing/demos
- *    (and server.ts in every folder there)
+ *    (and run.ts in every folder there)
  *  - src/landing/facts.json: gzipped bundle sizes
  *
  * The version, the Node.js requirement and the dependency count are read from package.json during the docs build.
@@ -32,7 +32,7 @@ function capture(entry) {
   const folder = entry.isDirectory();
   cpSync(join(demos, entry.name), folder ? join(project, "src") : join(project, "src", entry.name), { recursive: true });
   // A folder is a real server that calls itself, so it needs fetch.
-  const args = folder ? ["src/server.ts"] : ["--import", "./offline.mjs", `src/${entry.name}`];
+  const args = folder ? ["src/run.ts"] : ["--import", "./offline.mjs", `src/${entry.name}`];
   const out = execFileSync(process.execPath, args, {
     cwd: project,
     encoding: "utf-8",
@@ -55,10 +55,11 @@ const captures = {};
 try {
   for (const entry of readdirSync(demos, { withFileTypes: true })) captures[basename(entry.name, ".ts")] = capture(entry);
 
-  // The page tells the story of these ten lines in this order. A busy machine can mix up two requests, so try again.
-  const order = () => [...captures.request.matchAll(/^\W*req_(\d)/gm)].map((m) => m[1]).join("");
+  // The page tells the story of these thirteen lines in this order. A busy machine can mix up two requests, so try again.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC starts every ANSI sequence
+  const order = () => [...captures.request.matchAll(/^(?:\u001b\[\d+m)*req_(\d)/gm)].map((m) => m[1]).join("");
   const request = readdirSync(demos, { withFileTypes: true }).find((e) => e.name === "request");
-  for (let tries = 0; order() !== "1211221122"; tries++) {
+  for (let tries = 0; order() !== "1122112211222"; tries++) {
     if (tries === 5) throw new Error(`The two requests keep interleaving as ${order()}, so the story on the page no longer matches.`);
     captures.request = capture(request);
   }
@@ -73,7 +74,7 @@ const expected = {
   mask: ["password: '[***]'", "header: '[***]'", "apiKey: '[***]'"],
   ship: ['"level":'],
   line: ['"card":"[***]"', '"requestId":"req_2"', '"region":"eu-1"'],
-  request: ["src/db.ts:9", "src/orders.ts:12", "UNIQUE constraint failed", "[***]"],
+  request: ["src/checkout.ts:9", "order failed with 500", "src/db.ts:9", "src/orders.ts:12", "UNIQUE constraint failed", "[***]"],
 };
 for (const [demo, parts] of Object.entries(expected)) {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC starts every ANSI sequence

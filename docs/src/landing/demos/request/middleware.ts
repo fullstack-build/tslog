@@ -3,12 +3,11 @@ import { requireUser } from "./auth.ts";
 import { log } from "./log.ts";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-let count = 0;
 
 export const withRequestId =
   (handler: Handler): Handler =>
   (req, res) => {
-    const requestId = `req_${++count}`;
+    const requestId = req.headers["x-request-id"];
     return log.runInContext({ requestId }, async function handle() {
       log.info(`${req.method} ${req.url}`);
       await requireUser(req);
