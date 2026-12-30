@@ -931,6 +931,104 @@ svg .r {
 .beats p {
   color: var(--mut);
 }
+/* The shop the two clicks come from. */
+.shop {
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 10px;
+  background: var(--card-2);
+  pointer-events: none;
+  user-select: none;
+}
+.shop .bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.8rem;
+  font-size: 0.75rem;
+  line-height: 1.6rem;
+}
+.shop .bar i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #465066;
+}
+.shop .bar span {
+  margin-inline-start: 0.4rem;
+}
+.order {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 2.9rem;
+  padding-inline: 0.8rem 1.4rem;
+  font-size: 0.875rem;
+  color: var(--mut);
+}
+.order b {
+  margin-inline-end: 0.5rem;
+  color: var(--ink);
+}
+.buy {
+  position: relative;
+  padding-inline: 1.3rem;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+  line-height: 1.8rem;
+}
+.ring {
+  position: absolute;
+  inset: 62% auto auto 80%;
+  width: 3.2rem;
+  height: 3.2rem;
+  margin: -1.6rem;
+  border: 2px solid var(--in);
+  border-radius: 50%;
+  opacity: 0;
+}
+.cursor {
+  position: absolute;
+  top: 55%;
+  left: 78%;
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 1.5;
+}
+@keyframes press {
+  40% {
+    transform: scale(0.92);
+  }
+}
+@keyframes press-again {
+  40% {
+    transform: scale(0.92);
+  }
+}
+@keyframes ring {
+  from {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+/* Outside the pinned layout both clicks play once, when the shop comes into view. */
+.js .request:not(.live) .app:not(.wait) {
+  .buy {
+    animation: press 0.3s 0.5s 2 alternate;
+  }
+  .ring {
+    animation: ring 0.6s 0.5s;
+  }
+  .ring + .ring {
+    animation-delay: 1.2s;
+  }
+}
 .app {
   --lane: 0.75rem;
   --rail: 1.75rem;
@@ -1228,7 +1326,7 @@ svg .r {
   }
 }
 /* The same query decides in landing.ts whether scrolling drives the requests. */
-@media (min-width: 72rem) and (min-height: 46rem) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference) {
   .js .request {
     padding-top: 0;
   }
@@ -1245,6 +1343,24 @@ svg .r {
   }
   .js .request h2 {
     font-size: 2.5rem;
+  }
+  .live .cursor {
+    transform: translate(calc((1 - var(--reach-buy, 0)) * -9rem), calc((1 - var(--reach-buy, 0)) * 0.4rem));
+  }
+  /* A request exists once its click has happened. */
+  .live:not(.click-1) .lane-1,
+  .live:not(.click-2) .lane-2 {
+    opacity: 0;
+  }
+  .live.click-1 .buy {
+    animation: press 0.3s;
+  }
+  .live.click-2 .buy {
+    animation: press-again 0.3s;
+  }
+  .live.click-1 .ring:first-child,
+  .live.click-2 .ring + .ring {
+    animation: ring 0.6s;
   }
   .js .static {
     display: none;
@@ -1340,8 +1456,30 @@ svg .r {
   }
 }
 
+/* On lower screens the shop is one row. */
+@media (min-width: 72rem) and (min-height: 48rem) and (max-height: 51rem) and (prefers-reduced-motion: no-preference) {
+  .js .request .pin {
+    row-gap: 0.8rem;
+  }
+  .js .shop {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .js .shop .bar {
+    padding-inline-end: 0;
+    border: 0;
+  }
+  .js .shop .bar span {
+    display: none;
+  }
+  .js .order {
+    height: 2.4rem;
+  }
+}
+
 /* On taller screens the pinned picture grows with the room it has. */
-@media (min-width: 80rem) and (min-height: 53rem) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 80rem) and (min-height: 57rem) and (prefers-reduced-motion: no-preference) {
   .js .request .file pre {
     font-size: 0.8rem;
     line-height: 1.4rem;

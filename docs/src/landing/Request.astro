@@ -65,6 +65,13 @@ const beats = [
         <div class="rail" aria-hidden="true">
           {[1, 2].map((n) => <div class={`lane lane-${n}`}><i class="reach"></i><b class="pill">req_{n}</b></div>)}
         </div>
+        <div class="shop" data-stop aria-hidden="true">
+          <p class="bar"><i></i><i></i><i></i><span>shop.example/checkout</span></p>
+          <p class="order">
+            <span><b>Order ord_42</b> Card 4242</span>
+            <span class="buy">Buy<i class="ring"></i><i class="ring"></i><svg class="cursor" viewBox="0 0 20 24" width="20" height="24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" /></svg></span>
+          </p>
+        </div>
         {files.map((f) => (
           <div class="file" data-stop>
             <p class="bar"><b>{f.file}.ts</b><span>{f.role}</span></p>
