@@ -55,30 +55,6 @@ function tabs(host: Element, onSelect?: (index: number) => void) {
 }
 for (const host of all("[data-tabs]")) tabs(host);
 
-// ── Headline
-const pairs = all(".pair");
-let shown = 0;
-let paused = false;
-let headline = 0;
-function nextHeadline() {
-  clearTimeout(headline);
-  headline = window.setTimeout(() => {
-    if (paused || still.matches || document.hidden) return nextHeadline();
-    const old = pairs[shown];
-    old.classList.add("out");
-    headline = window.setTimeout(() => {
-      old.classList.remove("out", "run");
-      old.removeAttribute("data-on");
-      shown = (shown + 1) % pairs.length;
-      pairs[shown].setAttribute("data-on", "");
-      pairs[shown].classList.add("run");
-      nextHeadline();
-    }, 420);
-  }, 5200);
-}
-pairs[0].classList.add("run");
-nextHeadline();
-
 // ── Stage: CSS plays each demo, the progress bar ending moves to the next one
 const stage = pick(".stage");
 for (const code of all(".code", stage)) {
@@ -88,6 +64,7 @@ for (const code of all(".code", stage)) {
     line.classList.toggle("point", point.includes(i + 1));
   });
 }
+let paused = false;
 let current = 0;
 const demo = tabs(stage, (index) => {
   current = index;
@@ -156,7 +133,7 @@ const lanes = all(".lane", request);
 const beats = all(".beats li", request);
 const ticks = all(".ticks i", request);
 const pinned = matchMedia("(min-width: 72rem) and (min-height: 46rem) and (prefers-reduced-motion: no-preference)");
-// One entry per moment: scroll position, caption, how far each request is and has been (0 is the top, 5 the driver).
+// One entry per moment: scroll position, caption, how far each request is and has been (0 is the browser, 5 the driver).
 const moments: [from: number, beat: number, at: [number, number], reach: [number, number]][] = [
   [0, 0, [0, 0], [0, 0]],
   [0.04, 0, [1, 0], [1, 0]],
@@ -177,13 +154,7 @@ let moment = -1;
 let stops: number[] = [];
 function measure() {
   const top = app.getBoundingClientRect().top;
-  stops = [
-    0,
-    ...all("[data-stop]", app).map((s) => {
-      const box = s.getBoundingClientRect();
-      return box.top - top + 14;
-    }),
-  ];
+  stops = all("[data-stop]", app).map((s) => s.getBoundingClientRect().top - top + 14);
   const link = pick<SVGSVGElement>(".link", request);
   const from = pick(".output mark", request).getBoundingClientRect();
   const row = pick('[data-src="db:9"]', app).getBoundingClientRect();
@@ -251,18 +222,18 @@ function setRequest() {
 // Pinning changes the height of this section, so a resize or rotation puts the reader back where they were.
 let reading = 0;
 let below = 0;
-const setupBlock = pick(".setup", request);
+const next = pick(".hello");
 const remember = () => {
   const box = track.getBoundingClientRect();
   reading = (60 - box.top) / (pinned.matches ? box.height - innerHeight + 60 : box.height);
-  below = setupBlock.getBoundingClientRect().top;
+  below = next.getBoundingClientRect().top;
 };
 pinned.addEventListener("change", () => {
   const [progress, offset] = [reading, below];
   setRequest();
   if (progress <= 0) return;
   const box = track.getBoundingClientRect();
-  let move = setupBlock.getBoundingClientRect().top - offset;
+  let move = next.getBoundingClientRect().top - offset;
   if (progress <= 1) move = pinned.matches ? box.top - 60 + progress * (box.height - innerHeight + 60) : app.getBoundingClientRect().top - 80;
   scrollBy({ top: move, behavior: "instant" });
 });

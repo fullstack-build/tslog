@@ -7,6 +7,7 @@ import "../styles/tokens.css";
 import "../landing/landing.css";
 import tslog from "../../../package.json";
 import Faq from "../landing/Faq.astro";
+import Hello from "../landing/Hello.astro";
 import Hero from "../landing/Hero.astro";
 import Install from "../landing/Install.astro";
 import Pipeline from "../landing/Pipeline.astro";
@@ -17,8 +18,9 @@ import Stage from "../landing/Stage.astro";
 import Header from "../overrides/Header.astro";
 
 if (Object.keys("dependencies" in tslog ? (tslog.dependencies as object) : {}).length) throw new Error("The landing page says tslog has no dependencies. Update the text.");
-const title = "tslog: a readable, structured logger for TypeScript";
-const description = "TypeScript logger for Node.js, browsers, Deno, Bun, React Native and workers. Readable output, structured JSON, secret masking, no dependencies.";
+const title = "tslog: the unified TypeScript logger for every JavaScript runtime";
+const description =
+  "TypeScript logger for Node.js, browsers, Deno, Bun, React Native and workers. Readable logs while you build, structured JSON when you ship. No dependencies.";
 const repo = "https://github.com/fullstack-build/tslog";
 const footer = [
   ["Docs", [["Getting started", "/docs/#install"], ["Log levels", "/docs/#log-levels"], ["Masking", "/docs/#masking-secrets"], ["Transports", "/docs/#transports"]]],
@@ -45,7 +47,7 @@ const footer = [
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script is:inline>
       // The docs used to live on this page. Send old deep links such as /#masking-secrets to /docs/.
-      if (location.hash && !["#demo", "#request", "#runtimes", "#how", "#playground", "#faq", "#main"].includes(location.hash)) location.replace("/docs/" + location.hash);
+      if (location.hash && !["#demo", "#request", "#hello", "#runtimes", "#how", "#playground", "#faq", "#main"].includes(location.hash)) location.replace("/docs/" + location.hash);
       document.documentElement.classList.add("js");
     </script>
   </head>
@@ -57,6 +59,7 @@ const footer = [
       <Stage />
       <Runtimes />
       <Request />
+      <Hello />
       <Pipeline />
       <Playground />
       <Faq />
@@ -69,6 +72,7 @@ const footer = [
       <div class="wrap">
         <p><b>tslog</b>Made by <a href="https://fullstack.build">fullstack.build</a> and contributors. MIT licensed.</p>
         {footer.map(([name, links]) => <nav aria-label={name}><h2>{name}</h2><ul>{links.map(([t, href]) => <li><a href={href}>{t}</a></li>)}</ul></nav>)}
+        <p class="marks">Other product names, logos and trademarks belong to their owners. Showing them here does not mean they endorse tslog.</p>
       </div>
     </footer>
     <script>

@@ -69,6 +69,7 @@ try {
 // What the page points at in the output. If tslog stops printing one of these, the text around it needs a rewrite.
 const expected = {
   develop: ["src/develop.ts:10", "PaymentError"],
+  hello: ["src/hello.ts:4", "Hello world"],
   mask: ["password: '[***]'", "header: '[***]'", "apiKey: '[***]'"],
   ship: ['"level":'],
   line: ['"card":"[***]"', '"requestId":"req_2"', '"region":"eu-1"'],

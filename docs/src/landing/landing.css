@@ -311,78 +311,11 @@ html:not(.js) .way {
   padding-block: clamp(2rem, 4.5vw, 4rem) clamp(2rem, 3.5vw, 3rem);
 }
 h1 {
-  font-size: clamp(2.35rem, 5.4vw, 4.1rem);
-  font-weight: 650;
-  line-height: 1.04;
-  letter-spacing: -0.045em;
-}
-.swap {
-  display: grid;
-}
-.pair {
-  grid-area: 1 / 1;
-}
-.pair:not([data-on]) {
-  visibility: hidden;
-}
-.bad {
-  display: block;
-  margin-bottom: 0.3em;
-  font-family: var(--f-mono);
-  font-weight: 500;
-  font-size: 0.6em;
-  letter-spacing: -0.03em;
-  color: var(--faint);
-}
-.bad s {
-  position: relative;
-  display: inline-block;
-  text-decoration: none;
-  white-space: nowrap;
-}
-/* A real line on top of the letters. */
-.bad s::after {
-  content: "";
-  position: absolute;
-  inset: 54% -0.15em auto;
-  height: 0.09em;
-  border-radius: 1em;
-  background: var(--act);
-  box-shadow: 0 0 10px rgb(173 250 29 / 0.5);
-  transform-origin: left;
-}
-.good {
-  display: block;
-}
-.good > span {
-  display: inline-block;
-}
-.js .pair[data-on].run .bad s {
-  animation: appear 0.4s backwards;
-}
-.js .pair[data-on].run .bad s::after {
-  animation: strike 0.35s 0.9s cubic-bezier(0.6, 0, 0.2, 1) backwards;
-}
-.js .pair[data-on].run .good > span {
-  animation: appear 0.5s calc(1.1s + var(--w) * 0.09s) backwards;
-}
-.js .pair.out {
-  animation: vanish 0.4s forwards;
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes vanish {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes strike {
-  from {
-    transform: scaleX(0);
-  }
+  font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+  font-weight: 620;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
 }
 .lede {
   max-width: 36em;
@@ -674,7 +607,9 @@ mark {
 
 /* ── Flow: runtimes on the left, through tslog, to log services on the right ── */
 .runtimes {
-  padding-block: clamp(2.5rem, 5vw, 4rem);
+  padding-block: clamp(5.25rem, 11.9vw, 8.25rem) clamp(2.5rem, 5vw, 4rem);
+  /* The menu link lands near the heading, not on the space above it. */
+  scroll-margin-top: -2.75rem;
 }
 .runtimes > :is(h2, p) {
   max-width: 44rem;
@@ -1012,6 +947,7 @@ svg .r {
   background: var(--card);
 }
 .request .file .bar,
+.browser,
 .driver {
   display: flex;
   justify-content: space-between;
@@ -1021,18 +957,21 @@ svg .r {
   white-space: nowrap;
 }
 .request .bar span,
+.browser span,
 .driver span {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--faint);
   font: 0.8rem/1.7rem var(--f-sans);
 }
+.browser,
 .driver {
   border: 1px dashed var(--rule-2);
   border-radius: 10px;
   color: var(--mut);
   transition: border-color 0.3s;
 }
+.browser b,
 .driver b {
   flex: none;
 }
@@ -1085,7 +1024,7 @@ svg .r {
   --tint: transparent;
 }
 
-/* Two lanes, one per request, down to the driver. */
+/* Two lanes, one per request, from the browser to the driver. */
 .rail {
   position: absolute;
   inset: 0 auto 0.85rem 0;
@@ -1207,50 +1146,32 @@ svg .r {
   transition-duration: 1.2s;
 }
 
-.setup {
-  padding-block: 1.5rem clamp(2.5rem, 5vw, 4rem);
+/* ── Hello world ── */
+.hello {
+  padding-block: 2rem clamp(2.5rem, 5vw, 4rem);
 }
-.setup > div {
+.hello > div {
   display: grid;
-  gap: 1.5rem 2rem;
-  margin-top: 1.25rem;
-}
-figure {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 0.75rem;
-  margin: 0;
-}
-figcaption {
-  color: var(--mut);
-}
-figcaption b {
-  display: block;
-  font: 600 0.93rem var(--f-mono);
-  color: var(--ink);
+  gap: 1rem;
+  margin-top: 1.5rem;
 }
 .sample {
-  overflow-x: auto;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+}
+.sample:not(.term) {
   background: var(--card);
 }
 .sample pre {
-  width: max-content;
-  min-width: 100%;
-  padding: 0.9rem 1rem;
-  overflow: visible !important;
-  font-size: 0.8rem;
+  overflow-x: auto;
+  padding: 0.9rem 1.1rem;
+  font-size: 0.82rem;
   line-height: 1.6;
 }
 @media (min-width: 56rem) {
-  .setup > div {
-    grid-template: auto 1fr / repeat(2, minmax(0, 1fr));
-    row-gap: 0.75rem;
-  }
-  .setup figure {
-    grid-row: span 2;
-    grid-template-rows: subgrid;
+  .hello > div {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   }
 }
 @media (min-width: 36rem) {
@@ -1687,6 +1608,11 @@ footer p {
   max-width: 17rem;
   color: var(--mut);
 }
+footer .marks {
+  grid-column: 1 / -1;
+  max-width: none;
+  font-size: 0.875rem;
+}
 footer b {
   display: block;
   font-size: 2.2rem;
@@ -1857,10 +1783,6 @@ footer li a:hover {
 .stage.paused *::after,
 .paused .runtimes .pulse {
   animation-play-state: paused !important;
-}
-.paused .pair,
-.paused .pair * {
-  animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   html {

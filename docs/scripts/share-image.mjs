@@ -33,15 +33,28 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.addStyleTag({
     content: `
-      .top, .lede, .cta, .hero .fine, .hero .card, .runtimes, .stage .tabs, .say, .source, .cast { display: none !important; }
-      .hero { display: block; max-width: 1080px; padding-block: 48px 36px; }
-      .hero::after { content: "tslog"; position: absolute; top: 48px; right: 80px; font: 700 44px var(--f-sans); letter-spacing: -0.04em; }
-      h1 { font-size: 76px; }
+      .top, .lede, .cta, .hero .fine, .hero .card, main > :not(.hero, .stage), .stage .tabs, .say, .source, .cast, .term .rec:first-child { display: none !important; }
+      .hero { display: block; max-width: 1080px; padding-block: 32px 12px; text-align: center; }
+      .hero::before { content: "tslog"; display: block; margin-bottom: 14px; font: 700 34px/1 var(--f-sans); letter-spacing: -0.04em; }
+      h1 { max-width: 820px; margin-inline: auto; font-size: 60px; }
+      .hero { position: relative; z-index: 3; }
+      .stage { overflow: visible; }
+      body { overflow: hidden; }
+      .marks-row { display: flex; justify-content: center; gap: 28px; margin-top: 24px; }
+      .marks-row .logos { display: contents; }
+      .marks-row img { width: 46px; height: 46px; }
       .window { grid-template-columns: 1fr !important; max-width: 860px; margin: auto; }
       .term pre { font-size: 17px; line-height: 1.5; }
     `,
   });
-  await page.evaluate(() => document.fonts.ready);
+  // Every runtime logo from the page, in one row under the headline.
+  await page.evaluate(async () => {
+    const row = document.createElement("div");
+    row.className = "marks-row";
+    row.append(...[...document.querySelectorAll(".runs .logos")].map((logos) => logos.cloneNode(true)));
+    document.querySelector("h1").after(row);
+    await Promise.all([document.fonts.ready, ...[...row.querySelectorAll("img")].map((img) => img.decode())]);
+  });
   const image = join(dist, "assets/share.png");
   await page.screenshot({ path: image });
   if (process.argv.includes("--save")) copyFileSync(image, join(docs, "public/assets/share.png"));

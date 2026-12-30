@@ -1,0 +1,14 @@
+---
+import { Code } from "astro:components";
+import { toRecords } from "./ansi";
+import captures from "./captures.json";
+import hello from "./demos/hello.ts?raw";
+---
+
+<section class="hello wrap" id="hello">
+  <h2>Start with hello world.</h2>
+  <div>
+    <div class="sample"><p class="bar">hello.ts</p><Code code={hello.trimEnd()} lang="ts" theme="css-variables" /></div>
+    <div class="sample term"><p class="bar">node src/hello.ts</p><pre tabindex="0" aria-label="Output of hello.ts" set:html={toRecords(captures.hello, []).join("")} /></div>
+  </div>
+</section>
