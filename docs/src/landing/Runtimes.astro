@@ -1,13 +1,14 @@
 ---
 import Logos from "./Logos.astro";
 import { runtimes } from "./runtimes";
+// The first three have logos from simple-icons. The others get a plain icon, drawn on a 24 by 24 grid.
 const services = [
-  { name: "Sentry", what: "Issues and logs", href: "/docs/#sentry" },
-  { name: "Better Stack", what: "JSON over HTTP", href: "/docs/#better-stack-logtail" },
-  { name: "OpenTelemetry", what: "OTLP over HTTP", href: "/docs/#opentelemetry--tslogotel" },
-  { name: "Axiom", what: "JSON over HTTP", href: "/docs/#axiom" },
-  { name: "Your own API", what: "Any HTTP endpoint", href: "/docs/#built-in-transport-subpaths" },
-  { name: "Files and stdout", what: "JSON or readable text", href: "/docs/#transports" },
+  { name: "Sentry", logo: "sentry", what: "Issues and logs", href: "/docs/#sentry" },
+  { name: "Better Stack", logo: "betterstack", what: "JSON over HTTP", href: "/docs/#better-stack-logtail" },
+  { name: "OpenTelemetry", logo: "opentelemetry", what: "OTLP over HTTP", href: "/docs/#opentelemetry--tslogotel" },
+  { name: "Axiom", icon: "M4 6h16M4 12h16M4 18h10", what: "JSON over HTTP", href: "/docs/#axiom" },
+  { name: "Your own API", icon: "M8 5 2 12l6 7M16 5l6 7-6 7", what: "Any HTTP endpoint", href: "/docs/#built-in-transport-subpaths" },
+  { name: "Files and stdout", icon: "M6 2.5h8l5 5v14H6zM14 2.5v5h5M9.5 13h6M9.5 17h6", what: "JSON or readable text", href: "/docs/#transports" },
 ];
 // Lines run from the runtimes into tslog (a), and from tslog out to the services (b).
 const across = (y: number, out: boolean) => (out ? `M0 240C110 240 100 ${y} 220 ${y}` : `M0 ${y}C120 ${y} 110 240 220 240`);
@@ -39,7 +40,7 @@ const wires = (out: boolean) => [
       </>
     ))}
     <h3 class="to">Where your logs go</h3>
-    <ul class="goes">{services.map((s) => <li><span><a href={s.href}>{s.name}</a><small>{s.what}</small></span></li>)}</ul>
+    <ul class="goes">{services.map((s) => <li>{s.logo ? <Logos names={[s.logo]} size={24} /> : <span class="logos"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={s.icon} /></svg></span>}<span><a href={s.href}>{s.name}</a><small>{s.what}</small></span></li>)}</ul>
   </div>
   <p><a href="https://openclaw.ai">OpenClaw</a> uses tslog for its agent logs.</p>
 </section>

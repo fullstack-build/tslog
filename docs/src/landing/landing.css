@@ -672,6 +672,13 @@ mark {
   grid-template-columns: auto auto;
   gap: 0.2rem;
 }
+.goes svg {
+  fill: none;
+  stroke: var(--mut);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .flow li a {
   text-decoration: none;
 }
@@ -1878,6 +1885,17 @@ footer li a:hover {
   }
   .flow .goes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goes li {
+    gap: 0.55rem;
+    padding-inline: 0.65rem;
+  }
+  .goes .logos {
+    width: 1.25rem;
+  }
+  .goes .logos > * {
+    width: 1.25rem;
+    height: 1.25rem;
   }
   .card {
     padding: 1.1rem;
