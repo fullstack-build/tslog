@@ -140,6 +140,7 @@
     "test:all": "vitest run && npx playwright test",
     "test-browser-serve": "npm run build-browser && node tests/support/browser/server/index.cjs -p 4444",
     "coverage": "vitest run --coverage",
+    "update-landing": "node docs/scripts/update-landing.mjs",
     "docs:dev": "npm --prefix docs run dev",
     "docs:build": "npm --prefix docs run build",
     "docs:preview": "npm --prefix docs run preview",

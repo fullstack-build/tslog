@@ -1,0 +1,61 @@
+---
+import Box from "./Box.astro";
+import captures from "./captures.json";
+import { at, box, onRight, onTop } from "./iso";
+// The order is the one in src/BaseLogger.ts#log.
+const { id, card, _logMeta: meta } = JSON.parse(captures.line);
+// `<em>` marks what changed at that step.
+const steps = [
+  { name: "Level", text: "A call below minLevel stops here, before any other work is done.", code: 'log.info("placing order",\n  { id: "ord_42", card: "4242" })' },
+  { name: "Your functions", text: "Functions you add with log.use() can add fields, change the call or drop it.", code: 'log.use((ctx) => {\n  <em>ctx.meta.region = "eu-1";</em>\n  return ctx;\n})' },
+  { name: "Mask", text: "Secrets are replaced on a copy. The object you passed in is left alone.", code: `{ id: "${id}", card: <em>"${card}"</em> }` },
+  {
+    name: "Record",
+    text: "Message, level, time and your fields become one flat object. The request id is added here too.",
+    code: `{ "message": "placing order", "level": "INFO", …\n  "id": "${id}", "card": "${card}",\n  "_logMeta": { … <em>"requestId": "${meta.requestId}"</em>,\n    "region": "${meta.region}" } }`,
+  },
+  { name: "Transports", text: "Each destination has its own level and format. If one throws, your app keeps running.", code: 'log.attachTransport(\n  <em>fileTransport({ path: "app.log" })</em>\n)' },
+];
+const W = 200;
+const [rx, ry] = at(W, 0);
+const plates = [
+  ["http", 108, 14],
+  ["file", 14, 108],
+  ["stdout", 108, 108],
+] as const;
+---
+
+<section class="pipeline" id="how">
+  <div class="wrap">
+    <div>
+      <h2>How tslog works.</h2>
+      <p class="lead">Take line 9 of orders.ts from above. Every log call goes through the same five steps, in this order.</p>
+      <ol>
+        {steps.map((s, i) => (
+          <li data-step={i}>
+            <h3>{s.name}</h3>
+            <p>{s.text}</p>
+            <pre set:html={s.code} />
+          </li>
+        ))}
+      </ol>
+    </div>
+    <svg viewBox="-200 -16 400 676" class="stack" role="img" aria-label="Five stacked layers: level, your functions, mask, record and transports">
+      <path class="guide" d={`M${-rx} ${ry}V${ry + 432}M${rx} ${ry}V${ry + 432}`} style={`transform-origin:0 ${ry}px`} />
+      <g class="enters"><path class="halo" d={`M${rx} ${ry - 84}V${ry}`} /><path class="wire" d={`M${rx} ${ry - 84}V${ry}`} /></g>
+      <g class="beam" style={`transform-origin:0 ${ry}px`}><path class="halo" d={`M${rx} ${ry}V${ry + 432}`} /><path class="wire" d={`M${rx} ${ry}V${ry + 432}`} /></g>
+      {steps.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => (
+        <g class="slab" data-slab={i} style={`--i:${i}`}>
+          <Box at={[0, 0, -26]} size={[W, W, 26]}>
+            {i === 0 && <text class="call" transform={onTop(30, 108, 0)}>log.info( )</text>}
+            {i === 4 && plates.map(([name, x, y]) => { const f = box(x, y, 0, 78, 78, 6); return (
+              <g class="plate"><path class="l" d={f.left} /><path class="r" d={f.right} /><path class="t" d={f.top} /><text transform={onTop(x + 12, y + 45, 6)}>{name}</text></g>
+            ); })}
+            <text class="name" transform={onRight(W, W - 14, -18)}>{s.name}</text>
+          </Box>
+          <circle class="dot" cx={rx} cy={ry} r="4.5" />
+        </g>
+      ))}
+    </svg>
+  </div>
+</section>

@@ -1,0 +1,101 @@
+---
+import { Code } from "astro:components";
+import { toRecords } from "./ansi";
+import captures from "./captures.json";
+import auth from "./demos/request/auth.ts?raw";
+import db from "./demos/request/db.ts?raw";
+import logger from "./demos/request/log.ts?raw";
+import middleware from "./demos/request/middleware.ts?raw";
+import orders from "./demos/request/orders.ts?raw";
+
+const files = [
+  { file: "middleware", role: "Server middleware", source: middleware, lines: [12, 13, 15, 16] },
+  { file: "auth", role: "Auth", source: auth, lines: [7] },
+  { file: "orders", role: "Order handler", source: orders, lines: [9, 12] },
+  { file: "db", role: "Database code", source: db, lines: [9, 10, 12] },
+].map((f) => {
+  const rows = f.lines.map((n) => f.source.split("\n")[n - 1]);
+  const indent = Math.min(...rows.map((r) => r.search(/\S/)));
+  return { ...f, code: rows.map((r) => r.slice(indent)).join("\n") };
+});
+// The output names real lines. Stop the build if the cards no longer show one of them.
+for (const [, file, line] of captures.request.matchAll(/src\/(\w+)\.ts:(\d+)/g)) {
+  if (!files.some((f) => f.file === file && f.lines.includes(Number(line)))) throw new Error(`src/${file}.ts:${line} is in the output but on no card.`);
+}
+const numbered = (file: string, lines: number[]) => [
+  {
+    line(node: { properties: Record<string, unknown> }, i: number) {
+      node.properties["data-n"] = lines[i - 1];
+      node.properties["data-src"] = `${file}:${lines[i - 1]}`;
+    },
+  },
+];
+
+const records = toRecords(captures.request, ["src/db.ts:9"]).map((html) => ({
+  id: html.match(/req_(\d)/)?.[1],
+  // The first two tabs become columns, so the lines stay aligned at any size.
+  html: html
+    .replace(/^(req_\d)(.*?)\t(.*?)\t/, '<span class="id">$1</span><span class="lvl">$2</span><span class="at">$3</span> ')
+    .replace("src/orders.ts:12", '<span class="caller">src/orders.ts:12</span>'),
+}));
+const [first, ...rest] = records;
+
+const beats = [
+  ["Give the request an id.", "One runInContext call in the middleware. Everything that runs inside it shares the id."],
+  ["Log as usual.", "auth.ts, orders.ts and db.ts never mention the id. tslog adds it to every line they write."],
+  ["One request fails.", "The same order was sent twice. The database refuses the second one."],
+  ["Pick out its lines.", "Search for req_2. These five lines are its whole path, from the middleware to the database and back."],
+  ["Go to the line.", "The stack names the call that failed, src/db.ts:9, and the line in orders.ts that made it."],
+];
+const setup = [
+  { name: "middleware.ts", code: middleware.slice(middleware.indexOf("export const withRequestId")).trimEnd(), say: "Wrap each request once. The id follows it through every await." },
+  { name: "log.ts", code: logger.trimEnd(), say: "Readable output shows the id once you add it to the template. JSON output has it on every line, in _logMeta.requestId." },
+];
+---
+
+<section class="request" id="request">
+  <div class="track">
+    <div class="pin wrap">
+      <div class="head">
+        <h2>Follow one request <span>from the server to the database.</span></h2>
+        <p class="static">Two requests arrive at almost the same time. One fails at the database.</p>
+        <p class="sr">Two requests pass through middleware.ts, auth.ts, orders.ts and db.ts. The second fails at line 9 of db.ts. Its five log lines share the id req_2.</p>
+      </div>
+      <div class="ticks" aria-hidden="true">{beats.map(() => <i></i>)}</div>
+      <ol class="beats before">{beats.slice(0, 3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      <div class="app">
+        <div class="rail" aria-hidden="true">
+          {[1, 2].map((n) => <div class={`lane lane-${n}`}><i class="reach"></i><b class="pill">req_{n}</b></div>)}
+        </div>
+        {files.map((f) => (
+          <div class="file" data-stop>
+            <p class="bar"><b>{f.file}.ts</b><span>{f.role}</span></p>
+            <Code code={f.code} lang="ts" theme="css-variables" transformers={numbered(f.file, f.lines)} />
+          </div>
+        ))}
+        <p class="driver" data-stop><b>node:sqlite</b><span>Database driver, not your code</span></p>
+      </div>
+      <ol class="beats after" start="4">{beats.slice(3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      <div class="term output">
+        <p class="bar">node src/server.ts</p>
+        <pre tabindex="0" aria-label="Output of two requests"><span class="rec" data-req={first.id} set:html={first.html} /><span class="tail">{rest.map((r) => <span class="rec" data-req={r.id} set:html={r.html} />)}</span></pre>
+      </div>
+      <svg class="link" aria-hidden="true"><path pathLength="1" /></svg>
+    </div>
+  </div>
+  <div class="setup wrap">
+    <h3>How to set this up</h3>
+    <div>
+      {setup.map((s) => (
+        <figure>
+          <figcaption><b>{s.name}</b>{s.say}</figcaption>
+          <div class="sample"><Code code={s.code} lang="ts" theme="css-variables" /></div>
+        </figure>
+      ))}
+    </div>
+    <p class="fine">
+      JSON output leaves out the file and line on ordinary lines to stay fast, and errors keep their stack. Set <code>stack.capture</code> to <code>"full"</code> to record the position on every line.
+      Read more about <a href="/docs/#first-class-support-for-agents--llms">request ids</a>, <a href="/docs/#custom-placeholders-prettyplaceholders">placeholders</a> and <a href="/docs/#performance">performance</a>.
+    </p>
+  </div>
+</section>

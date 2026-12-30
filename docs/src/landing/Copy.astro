@@ -1,0 +1,15 @@
+---
+interface Props {
+  text: string;
+  label?: string;
+}
+const { text, label = "Copy" } = Astro.props;
+---
+
+<button class="copy" type="button" data-copy={text} aria-label={`${label}: ${text}`}>
+  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+    <g class="i-copy"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-1h-8v8h1"></path></g>
+    <path class="i-done" d="M3 8.5 6.5 12 13 4.5"></path>
+  </svg>
+  <span aria-live="polite">Copy</span>
+</button>

@@ -1,0 +1,1879 @@
+@import "../styles/header.css";
+
+/* ── Base ── */
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html {
+  scroll-padding-top: 5rem;
+  scroll-behavior: smooth;
+  background: var(--bg);
+}
+body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1.0625rem/1.55 var(--f-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.wrap {
+  max-width: 77.5rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+pre,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h2 {
+  font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h2 span {
+  color: var(--faint);
+}
+h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+a {
+  color: inherit;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+code,
+pre {
+  font-family: var(--f-mono);
+}
+p {
+  text-wrap: pretty;
+}
+p code {
+  font-size: 0.9em;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--act);
+  color: var(--act-ink);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: fixed;
+  top: -4rem;
+  left: 1rem;
+  z-index: 20;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+}
+.skip:focus {
+  top: 0.6rem;
+}
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.btn,
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--act);
+  color: var(--act-ink);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: var(--glow);
+  transition:
+    translate 0.15s,
+    box-shadow 0.25s;
+}
+.copy,
+.copy svg {
+  flex: none;
+}
+/* Room for the longer label, so nothing moves when it changes. */
+.copy {
+  padding-inline-end: 0.7rem;
+}
+.copy span {
+  min-width: 3.3em;
+  text-align: start;
+}
+.pause span {
+  min-width: 2.9em;
+  text-align: start;
+}
+.btn:hover,
+.copy:hover {
+  box-shadow: 0 0 8px rgb(173 250 29 / 0.5), 0 0 34px rgb(173 250 29 / 0.3);
+}
+.btn:active,
+.copy:active {
+  translate: 0 1px;
+}
+.i-done,
+.copied .i-copy {
+  opacity: 0;
+}
+.copied .i-done {
+  opacity: 1;
+  stroke-width: 2;
+  stroke-dasharray: 18;
+  animation: draw 0.3s ease-out;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 18;
+  }
+}
+.card {
+  position: relative;
+  padding: 1.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 60px -30px rgb(0 0 0 / 0.8);
+}
+
+/* ── Tabs ── */
+.tabs {
+  display: flex;
+  align-items: center;
+}
+.tabs button {
+  position: relative;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mut);
+}
+.tabs button:hover,
+.tabs [aria-selected="true"] {
+  color: var(--ink);
+}
+/* Every panel shares one cell, so the box is always as tall as its tallest panel. */
+.panels {
+  display: grid;
+  grid-template-rows: 1fr auto;
+}
+.panels > * {
+  grid-area: 1 / 1 / 3;
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.js .panels > :not([data-on]) {
+  visibility: hidden;
+}
+html:not(.js) .panels,
+html:not(.js) .panels > * {
+  display: block;
+}
+/* The switch: a slim chip per runtime. */
+.install .tabs {
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.875rem;
+}
+.install .tabs button {
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.25rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font-size: 0.875rem;
+  line-height: 1;
+  transition:
+    color 0.2s,
+    background-color 0.2s,
+    border-color 0.2s;
+}
+.install .tabs button:hover {
+  border-color: var(--rule-2);
+}
+.install .tabs [aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--act) 45%, var(--rule));
+  background: color-mix(in srgb, var(--act) 7%, transparent);
+}
+.install .logos {
+  gap: 0.15rem;
+  height: auto;
+}
+.install .logos img {
+  width: 1rem;
+  height: 1rem;
+}
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  .install .tabs button {
+    min-height: 2.75rem;
+  }
+}
+.logos {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.7rem;
+}
+.logos img {
+  object-fit: contain;
+}
+.mono {
+  filter: invert(1);
+}
+.prompt {
+  font: 600 0.875rem var(--f-mono);
+  color: var(--act);
+}
+.way {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4.5rem;
+  padding: 0.75rem 0.75rem 0.75rem 1.1rem;
+  border-radius: 10px;
+  background: var(--card-2);
+}
+.way code {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+html:not(.js) :is(.tabs, .copy) {
+  display: none;
+}
+html:not(.js) .way {
+  margin-top: 0.5rem;
+}
+
+/* ── Hero ── */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 4rem;
+  align-items: center;
+  padding-block: clamp(2rem, 4.5vw, 4rem) clamp(2rem, 3.5vw, 3rem);
+}
+h1 {
+  font-size: clamp(2.35rem, 5.4vw, 4.1rem);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+.swap {
+  display: grid;
+}
+.pair {
+  grid-area: 1 / 1;
+}
+.pair:not([data-on]) {
+  visibility: hidden;
+}
+.bad {
+  display: block;
+  margin-bottom: 0.3em;
+  font-family: var(--f-mono);
+  font-weight: 500;
+  font-size: 0.6em;
+  letter-spacing: -0.03em;
+  color: var(--faint);
+}
+.bad s {
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* A real line on top of the letters. */
+.bad s::after {
+  content: "";
+  position: absolute;
+  inset: 54% -0.15em auto;
+  height: 0.09em;
+  border-radius: 1em;
+  background: var(--act);
+  box-shadow: 0 0 10px rgb(173 250 29 / 0.5);
+  transform-origin: left;
+}
+.good {
+  display: block;
+}
+.good > span {
+  display: inline-block;
+}
+.js .pair[data-on].run .bad s {
+  animation: appear 0.4s backwards;
+}
+.js .pair[data-on].run .bad s::after {
+  animation: strike 0.35s 0.9s cubic-bezier(0.6, 0, 0.2, 1) backwards;
+}
+.js .pair[data-on].run .good > span {
+  animation: appear 0.5s calc(1.1s + var(--w) * 0.09s) backwards;
+}
+.js .pair.out {
+  animation: vanish 0.4s forwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vanish {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes strike {
+  from {
+    transform: scaleX(0);
+  }
+}
+.lede {
+  max-width: 36em;
+  margin-top: 1.5rem;
+  font-size: 1.2rem;
+  color: var(--mut);
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin-top: 2rem;
+}
+.more {
+  padding-block: 0.6rem;
+}
+.hero .card h2 {
+  margin-bottom: 1rem;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+.fine {
+  margin-top: 1rem;
+  font-size: 0.93rem;
+  color: var(--mut);
+}
+
+/* ── Stage: a window standing in front of a lit horizon ── */
+.stage {
+  position: relative;
+  overflow: clip;
+}
+.stage .tabs {
+  justify-content: center;
+  gap: clamp(1.1rem, 4vw, 2.2rem);
+}
+.stage [role="tab"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--act);
+  box-shadow: var(--glow);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.stage [aria-selected="true"]::after {
+  transform: none;
+}
+.js .stage.live [aria-selected="true"]::after {
+  animation: fill var(--total) linear backwards;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.tabs .pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-inline-start: 1.2rem;
+  border-inline-start: 1px solid var(--rule-2);
+  min-height: 1.5rem;
+  font-size: 0.95rem;
+}
+.tabs .pause::before {
+  content: "";
+  position: absolute;
+  inset: -0.7rem -0.5rem;
+}
+.pause[hidden] {
+  display: none;
+}
+.i-play,
+html.paused .i-pause {
+  display: none;
+}
+html.paused .i-play {
+  display: inline;
+}
+.scene {
+  --below: 4.5rem;
+  --stand: 4.5rem;
+  position: relative;
+  padding: 0.9rem 1.25rem var(--below);
+}
+.demos {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template: auto auto 1fr / minmax(0, 1fr);
+  max-width: 70rem;
+  margin-inline: auto;
+}
+.demo {
+  grid-area: 1 / 1 / 4;
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.js .demo:not([data-on]) {
+  visibility: hidden;
+}
+html:not(.js) .demo {
+  grid-area: auto;
+  display: block;
+  margin-bottom: 2rem;
+}
+.say {
+  margin-bottom: 1.4rem;
+  text-align: center;
+  color: var(--mut);
+}
+.window {
+  position: relative;
+  grid-row: 2 / 4;
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.7);
+  display: grid;
+  grid-template-columns: minmax(32.5rem, 0.8fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 14px;
+  background: var(--card);
+}
+.bar {
+  padding: 0.7rem 1.1rem;
+  border-bottom: 1px solid var(--rule);
+  font: 500 0.85rem/1.4 var(--f-mono);
+  color: var(--mut);
+}
+.term {
+  background: var(--term);
+  color: var(--term-ink);
+}
+.term .bar {
+  border-color: var(--term-rule);
+  color: var(--term-mut);
+}
+.window pre {
+  overflow-x: auto;
+  padding: 1rem 0;
+  font-size: 0.82rem;
+  line-height: 1.62;
+}
+.term pre {
+  padding: 1rem 1.1rem;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.source pre {
+  background: none !important;
+  --astro-code-foreground: var(--ink);
+  --astro-code-token-constant: var(--ink);
+  --astro-code-token-string: var(--string);
+  --astro-code-token-string-expression: var(--string);
+  --astro-code-token-comment: var(--faint);
+  --astro-code-token-keyword: var(--mut);
+  --astro-code-token-parameter: var(--ink);
+  --astro-code-token-function: var(--ink);
+  --astro-code-token-punctuation: var(--mut);
+}
+.source .line {
+  display: inline-block;
+  min-width: 100%;
+  padding-inline: 1.1rem;
+}
+.source .line.point {
+  background: linear-gradient(90deg, var(--act) 3px, color-mix(in srgb, var(--act) 17%, transparent) 3px);
+}
+.rec {
+  display: block;
+}
+.rec + .rec {
+  margin-top: 0.35rem;
+}
+/* Verbatim from COLOR_HEX in src/render/styles.ts */
+.red {
+  color: #ef5350;
+}
+.green {
+  color: #66bb6a;
+}
+.yellow {
+  color: #fdd835;
+}
+.blue {
+  color: #42a5f5;
+}
+.white {
+  color: #fafafa;
+}
+.key {
+  color: var(--term-mut);
+}
+.b {
+  font-weight: 600;
+}
+.err {
+  background: #c62828;
+  color: #fff;
+}
+mark {
+  box-shadow: var(--glow);
+  margin: -0.1em -0.15em;
+  padding: 0.1em 0.15em;
+  border-radius: 3px;
+  background: var(--act);
+  color: var(--act-ink);
+}
+/* Runtime details sit back, so the message and fields lead. */
+.meta :is(.green, .yellow) {
+  color: var(--term-mut);
+}
+.rec mark :is(.key, .green, .yellow) {
+  color: inherit;
+}
+.js .live .demo[data-on] .line {
+  animation: print 0.18s calc(var(--n) * 0.055s) backwards;
+}
+.js .live .demo[data-on] .rec {
+  animation: print 0.25s calc(var(--typed) + var(--k) * 1.1s) backwards;
+}
+.js .live .demo[data-on] .line.point {
+  animation:
+    print 0.18s calc(var(--n) * 0.055s) backwards,
+    point 0.4s calc(var(--typed) + (var(--records) - 1) * 1.1s + 0.6s) backwards;
+}
+.js .live .demo[data-on] mark {
+  animation: unmark 0.4s calc(var(--typed) + (var(--records) - 1) * 1.1s + 0.6s) backwards;
+}
+@keyframes print {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes point {
+  from {
+    background-color: transparent;
+    background-size: 0 100%;
+    background-repeat: no-repeat;
+  }
+  to {
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+}
+@keyframes unmark {
+  from {
+    background: transparent;
+    box-shadow: none;
+    color: var(--term-ink);
+  }
+}
+/* The horizon: a wall lit from below, a bright edge, and the floor the window stands on. */
+.horizon {
+  --edge: linear-gradient(90deg, rgb(0 0 0 / 0.35), #000 14% 86%, rgb(0 0 0 / 0.35));
+  position: absolute;
+  inset: auto 0 calc(var(--below) + var(--stand));
+  height: 24rem;
+  border-bottom: 2px solid var(--act);
+  background:
+    linear-gradient(to top, rgb(173 250 29 / 0.7), transparent 1.75rem),
+    linear-gradient(to top, rgb(173 250 29 / 0.42), rgb(173 250 29 / 0.16) 24%, transparent);
+  mask: var(--edge);
+}
+.scene::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--below) + var(--stand));
+  background: radial-gradient(60% 100% at 58% 0, rgb(255 255 255 / 0.075), transparent);
+}
+/* The shadow of the window, folded where the wall meets the floor. */
+.cast {
+  position: absolute;
+  inset: 8rem auto 0 -4.5rem;
+  width: 6rem;
+  filter: blur(8px);
+}
+.cast::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(5 7 11 / 0.6);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 calc(100% - var(--stand)));
+}
+
+/* ── Flow: runtimes on the left, through tslog, to log services on the right ── */
+.runtimes {
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+}
+.runtimes > :is(h2, p) {
+  max-width: 44rem;
+  margin-inline: auto;
+  text-align: center;
+}
+.runtimes > p {
+  margin-top: 1rem;
+  color: var(--mut);
+}
+.flow {
+  display: grid;
+  grid-template: "from . . . to" auto "runs a node b goes" 27rem / minmax(0, 15.5rem) auto auto auto minmax(0, 15.5rem);
+  justify-content: center;
+  align-items: center;
+  margin-top: 2rem;
+}
+.flow h3 {
+  padding: 0 0 0.6rem 0.25rem;
+  font-size: 1rem;
+  color: var(--mut);
+}
+.from {
+  grid-area: from;
+}
+.to {
+  grid-area: to;
+}
+.flow ul {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  height: 100%;
+}
+.runs {
+  grid-area: runs;
+}
+.goes {
+  grid-area: goes;
+}
+.flow li {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-block: 0.35rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+  background: var(--card);
+  font-weight: 500;
+  line-height: 1.25;
+}
+.flow .logos {
+  flex: none;
+  justify-content: center;
+  width: 2.5rem;
+  height: auto;
+}
+.flow .logos:has(img + img) {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.2rem;
+}
+.flow li a {
+  text-decoration: none;
+}
+.flow li a:hover {
+  text-decoration: underline;
+}
+.flow small {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--mut);
+}
+.node {
+  grid-area: node;
+  padding: 1.1rem 1.5rem;
+  border: 2px solid var(--act);
+  border-radius: 14px;
+  background: var(--card);
+  font-size: 1.7rem;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  box-shadow: var(--glow);
+}
+.wires {
+  display: block;
+  overflow: visible;
+}
+.wires.wide {
+  height: 27rem;
+}
+.wires.narrow {
+  display: none;
+}
+.wires.b {
+  grid-area: b;
+}
+.wires.a {
+  grid-area: a;
+  --wire: var(--in);
+  --spark: #d6f5ff;
+}
+.wire,
+.pulse {
+  fill: none;
+  stroke: var(--wire, var(--act));
+  stroke-width: 1.5;
+}
+.wires .wire {
+  opacity: 0.55;
+}
+.halo {
+  fill: none;
+  stroke: var(--wire, var(--act));
+  stroke-width: 8;
+  stroke-linejoin: round;
+  opacity: 0.08;
+}
+.pulse {
+  stroke: var(--spark, #f0ffd0);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 7 100;
+  stroke-dashoffset: 8;
+}
+.pulse.trail {
+  stroke: var(--wire, var(--act));
+  stroke-width: 9;
+  opacity: 0.32;
+}
+.js .runtimes .pulse {
+  animation: pulse 3.6s calc(var(--i) * -0.6s) linear infinite;
+}
+.js .runtimes:not(.seen) .pulse {
+  animation-play-state: paused;
+}
+@keyframes pulse {
+  to {
+    stroke-dashoffset: -101;
+  }
+}
+/* ── Drawings ── */
+svg .t {
+  fill: var(--iso-top);
+}
+svg .l {
+  fill: var(--iso-left);
+}
+svg .r {
+  fill: var(--iso-right);
+}
+.box path:not(.halo),
+.plate path {
+  stroke: var(--iso-edge);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  transition:
+    fill 0.35s,
+    stroke 0.35s;
+}
+.box .halo {
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+/* A lit block: neon edges, a glow around them, and faces that catch the light. */
+.slab.now .box > .t {
+  fill: color-mix(in srgb, var(--act) 30%, var(--bg));
+}
+.slab.now .box > .l {
+  fill: color-mix(in srgb, var(--act) 9%, var(--bg));
+}
+.slab.now .box > .r {
+  fill: color-mix(in srgb, var(--act) 17%, var(--bg));
+}
+.slab.now .box > :is(.t, .l, .r) {
+  stroke: var(--act);
+  stroke-width: 1.6;
+}
+.slab.now .box > .halo {
+  opacity: 0.24;
+}
+
+/* ── Pipeline ── */
+.pipeline {
+  --p: 1;
+  background: var(--bar);
+}
+.pipeline .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 3rem;
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+}
+.stack {
+  position: sticky;
+  top: 4.75rem;
+  width: 100%;
+  max-height: min(82vh, 46rem);
+  overflow: visible;
+}
+.lead {
+  margin-top: 1rem;
+  color: var(--mut);
+}
+.pipeline ol {
+  margin-top: 1.75rem;
+}
+.pipeline li {
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--rule-2);
+}
+.pipeline li p {
+  padding-top: 0.35rem;
+  color: var(--mut);
+}
+.pipeline li pre {
+  margin-top: 0.75rem;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--term);
+  color: var(--term-ink);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+.slab {
+  transform: translateY(calc(var(--i) * (30px + var(--p) * 67px) + var(--drop, 0px)));
+}
+/* Extra room above the last layer, so the destinations on it can be read. */
+.slab[data-slab="4"] {
+  --drop: calc(var(--p) * 44px);
+}
+.guide {
+  transform: scaleY(calc((120 + var(--p) * 312) / 432));
+  fill: none;
+  stroke: var(--iso-edge);
+  stroke-dasharray: 3 4;
+}
+.slab text {
+  font: 500 14px var(--f-mono);
+  fill: var(--ink);
+}
+.slab .call {
+  font-size: 19px;
+}
+.plate text {
+  font-size: 13px;
+}
+.dot {
+  fill: var(--iso-edge);
+}
+.slab.now .dot {
+  fill: var(--act);
+}
+.slab.now .box > text {
+  fill: #f0ffd0;
+}
+/* The neon line follows the log down to the layer it has reached. */
+.beam {
+  transform: scaleY(calc((var(--now, 4) * (30 + var(--p) * 67) + var(--last, 1) * var(--p) * 44) / 432));
+  transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1);
+}
+.beam .wire {
+  stroke-width: 2.5;
+}
+.beam .halo {
+  opacity: 0.25;
+}
+
+.pipeline em {
+  font-style: normal;
+  color: var(--act);
+}
+.enters {
+  --wire: var(--in);
+}
+
+/* The same query decides in landing.ts whether scrolling drives the layers. */
+@media (min-width: 56.01rem) and (prefers-reduced-motion: no-preference) {
+  .js .pipeline li {
+    padding-block: 1.1rem 1.4rem;
+  }
+  .js .pipeline li h3 {
+    color: var(--mut);
+    transition: color 0.3s;
+  }
+  .js .pipeline li.now h3 {
+    color: var(--act);
+  }
+}
+
+/* ── Request: two requests through four files, and the output they leave ──
+   The finished picture is the default. Only `.live`, set by the script while the section is pinned, takes parts away. */
+.request {
+  padding-top: clamp(2rem, 4vw, 3rem);
+  --slate: #7f8aa0;
+}
+.request .pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.static {
+  margin-top: 1rem;
+  color: var(--mut);
+}
+.ticks {
+  display: none;
+}
+.beats {
+  display: grid;
+  gap: 0.9rem;
+}
+.beats h3 {
+  font-size: 1.0625rem;
+}
+.beats p {
+  color: var(--mut);
+}
+.app {
+  --lane: 0.75rem;
+  --rail: 1.75rem;
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding-inline-start: var(--rail);
+}
+.file {
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 10px;
+  background: var(--card);
+}
+.request .file .bar,
+.driver {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.8rem;
+  font: 500 0.78rem/1.7rem var(--f-mono);
+  white-space: nowrap;
+}
+.request .bar span,
+.driver span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+  font: 0.8rem/1.7rem var(--f-sans);
+}
+.driver {
+  border: 1px dashed var(--rule-2);
+  border-radius: 10px;
+  color: var(--mut);
+  transition: border-color 0.3s;
+}
+.driver b {
+  flex: none;
+}
+.request .file pre {
+  overflow: hidden;
+  padding-block: 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  mask: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
+}
+.request pre.astro-code,
+.sample pre {
+  background: none !important;
+  --astro-code-foreground: var(--ink);
+  --astro-code-token-constant: var(--ink);
+  --astro-code-token-string: var(--string);
+  --astro-code-token-string-expression: var(--string);
+  --astro-code-token-comment: var(--faint);
+  --astro-code-token-keyword: var(--mut);
+  --astro-code-token-parameter: var(--ink);
+  --astro-code-token-function: var(--ink);
+  --astro-code-token-punctuation: var(--mut);
+}
+.file .line {
+  display: inline-block;
+  min-width: 100%;
+  background: linear-gradient(90deg, var(--tint, transparent) 3px, color-mix(in srgb, var(--tint, transparent) 18%, transparent) 3px);
+}
+.file .line::before {
+  content: attr(data-n);
+  display: inline-block;
+  width: 2.2rem;
+  margin-inline-end: 0.8rem;
+  text-align: end;
+  color: var(--faint);
+}
+.file .line.lit {
+  --tint: var(--slate);
+}
+.file .line.lit.bad-line {
+  --tint: #ef5350;
+}
+[data-src="db:9"] {
+  --tint: var(--act);
+}
+[data-src="orders:12"] {
+  --tint: color-mix(in srgb, var(--act) 50%, transparent);
+}
+.live:not(.exact) :is([data-src="db:9"], [data-src="orders:12"]):not(.lit) {
+  --tint: transparent;
+}
+
+/* Two lanes, one per request, down to the driver. */
+.rail {
+  position: absolute;
+  inset: 0 auto 0.85rem 0;
+  width: var(--rail);
+}
+.lane {
+  --tone: var(--slate);
+  position: absolute;
+  inset: 0 auto 0 calc(var(--lane) * 0.4);
+}
+.lane-2 {
+  --tone: var(--act);
+  left: calc(var(--lane) * 1.4);
+}
+.reach {
+  position: absolute;
+  inset: 0 auto 0 -0.75px;
+  width: 1.5px;
+  background: var(--tone);
+  transform: scaleY(var(--reach, 1));
+  transform-origin: top;
+  transition:
+    transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.6s;
+}
+.lane-1 {
+  opacity: 0.5;
+  transition: opacity 0.35s;
+}
+.pill {
+  display: none;
+}
+.driver {
+  border-color: color-mix(in srgb, #ef5350 60%, var(--rule-2));
+}
+.live:not(.failed) .driver {
+  border-color: var(--rule-2);
+}
+
+/* The output. */
+.output {
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+}
+.output pre {
+  padding: 0.9rem 0.9rem 0.9rem 1.9rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  tab-size: 4;
+}
+.output .rec {
+  margin: 0;
+  position: relative;
+  transition: opacity 0.2s;
+}
+.output .lvl {
+  display: inline-block;
+  min-width: 8ch;
+}
+/* The other request steps back in one quiet colour that is still readable. */
+.request:is(:not(.live), .joined) .output [data-req="1"],
+.request:is(:not(.live), .joined) .output [data-req="1"] * {
+  color: var(--faint);
+  transition: color 0.3s;
+}
+.output [data-req="2"] .id {
+  color: var(--act);
+  transition: color 0.4s;
+}
+.tail {
+  position: relative;
+  display: block;
+}
+/* The line that joins everything req_2 wrote. */
+.tail::before {
+  content: "";
+  position: absolute;
+  inset: 0.75em auto 0.75em -1.05rem;
+  width: 1.5px;
+  background: var(--act);
+  transform-origin: top;
+  transition: transform 0.7s cubic-bezier(0.4, 0, 0.3, 1);
+}
+.output [data-req="2"]::before {
+  content: "";
+  position: absolute;
+  top: calc(0.75em - 3px);
+  left: calc(-1.05rem - 2.75px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--act);
+  transition: opacity 0.4s 0.2s;
+}
+.output mark {
+  transition:
+    background-color 0.3s,
+    color 0.3s,
+    box-shadow 0.3s;
+}
+.output mark :is(.white, span) {
+  color: inherit;
+}
+.caller {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--act) 20%, transparent);
+  transition: background-color 0.3s 0.3s;
+}
+.link {
+  display: none;
+}
+/* Outside the pinned layout the two lines are drawn once, when they come into view. */
+.wait .reach,
+.wait .tail::before {
+  transform: scaleY(0);
+}
+.request:not(.live) .app:not(.wait) .reach {
+  transition-duration: 1.2s;
+}
+
+.setup {
+  padding-block: 1.5rem clamp(2.5rem, 5vw, 4rem);
+}
+.setup > div {
+  display: grid;
+  gap: 1.5rem 2rem;
+  margin-top: 1.25rem;
+}
+figure {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 0.75rem;
+  margin: 0;
+}
+figcaption {
+  color: var(--mut);
+}
+figcaption b {
+  display: block;
+  font: 600 0.93rem var(--f-mono);
+  color: var(--ink);
+}
+.sample {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--card);
+}
+.sample pre {
+  width: max-content;
+  min-width: 100%;
+  padding: 0.9rem 1rem;
+  overflow: visible !important;
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+@media (min-width: 56rem) {
+  .setup > div {
+    grid-template: auto 1fr / repeat(2, minmax(0, 1fr));
+    row-gap: 0.75rem;
+  }
+  .setup figure {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+}
+@media (min-width: 36rem) {
+  .output .at {
+    display: inline-block;
+    min-width: 20ch;
+  }
+}
+@media (min-width: 64rem) {
+  .request .pin {
+    display: grid;
+    grid-template: "head head" auto "one two" auto "app out" auto / minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: 1.5rem 2rem;
+  }
+  .head {
+    grid-area: head;
+  }
+  .before {
+    grid-area: one;
+  }
+  .after {
+    grid-area: two;
+    align-content: start;
+  }
+  .app {
+    --lane: 3.1rem;
+    --rail: 6.4rem;
+    grid-area: app;
+    align-self: start;
+  }
+  .output {
+    grid-area: out;
+  }
+  .output pre {
+    font-size: 0.78rem;
+    line-height: 1.1875rem;
+  }
+  .lane {
+    left: calc(var(--lane) * 0.5);
+  }
+  .lane-2 {
+    left: calc(var(--lane) * 1.55);
+  }
+  .pill {
+    position: absolute;
+    top: 0;
+    display: block;
+    padding: 0 0.4rem;
+    border: 1px solid var(--tone);
+    border-radius: 99px;
+    background: var(--card-2);
+    font: 500 0.6875rem/1.2rem var(--f-mono);
+    white-space: nowrap;
+    transform: translate(-50%, calc(var(--y, 0px) - 50%));
+    transition:
+      transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      border-color 0.6s;
+  }
+}
+/* The same query decides in landing.ts whether scrolling drives the requests. */
+@media (min-width: 72rem) and (min-height: 46rem) and (prefers-reduced-motion: no-preference) {
+  .js .request {
+    padding-top: 0;
+  }
+  .js .track {
+    height: 280vh;
+  }
+  .js .request .pin {
+    position: sticky;
+    top: 3.75rem;
+    grid-template: "head head" auto "cap cap" 1.75rem "app out" auto / minmax(0, 1fr) minmax(0, 1.35fr);
+    align-content: center;
+    gap: 1.1rem 2rem;
+    height: calc(100vh - 3.75rem);
+  }
+  .js .request h2 {
+    font-size: 2.5rem;
+  }
+  .js .static {
+    display: none;
+  }
+  .js .ticks {
+    grid-area: cap;
+    display: flex;
+    gap: 0.35rem;
+    align-self: center;
+  }
+  .ticks i {
+    width: 0.25rem;
+    height: 1.25rem;
+    border-radius: 2px;
+    background: var(--rule-2);
+    transition: background-color 0.3s;
+  }
+  .ticks i.now {
+    background: var(--act);
+  }
+  .js .beats {
+    grid-area: cap;
+    align-self: center;
+    padding-inline-start: 4rem;
+    pointer-events: none;
+  }
+  .js .beats li {
+    grid-area: 1 / 1;
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .js .beats li.now {
+    opacity: 1;
+  }
+  .beats h3 {
+    flex: none;
+  }
+  .live .output .rec {
+    opacity: 1;
+  }
+  .live .output .rec:not(.on) {
+    opacity: 0;
+  }
+  .live:not(.joined) .tail::before {
+    transform: scaleY(0);
+  }
+  .live:not(.joined) .output [data-req="2"]::before {
+    opacity: 0;
+  }
+  .live:not(.joined) .output [data-req="2"] .id {
+    color: inherit;
+  }
+  .live:not(.joined) .lane-2 {
+    --tone: var(--in);
+  }
+  .live .lane-1 {
+    opacity: 1;
+  }
+  .live.joined .lane-1 {
+    opacity: 0.35;
+  }
+  .live:not(.exact) .output mark {
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+  }
+  .live:not(.exact) .caller {
+    background: transparent;
+  }
+  .js .link {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .link path {
+    fill: none;
+    stroke: var(--act);
+    stroke-width: 1.5;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 0.2s;
+  }
+  .live.exact .link path {
+    stroke-dashoffset: 0;
+    transition-duration: 0.6s;
+  }
+}
+
+/* On taller screens the pinned picture grows with the room it has. */
+@media (min-width: 80rem) and (min-height: 53rem) and (prefers-reduced-motion: no-preference) {
+  .js .request .file pre {
+    font-size: 0.8rem;
+    line-height: 1.4rem;
+  }
+  .js .output pre {
+    font-size: 0.8rem;
+    line-height: 1.45rem;
+  }
+}
+
+/* ── Playground ── */
+.playground {
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+}
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem 3rem;
+  align-items: end;
+}
+.intro p {
+  color: var(--mut);
+}
+.bench {
+  box-shadow: 0 30px 70px -30px rgb(0 0 0 / 0.8);
+  display: grid;
+  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+  margin-top: 1.5rem;
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 14px;
+  background: var(--card);
+}
+.bench form {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  padding: 1.4rem;
+}
+.field,
+legend {
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.field > * {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--faint);
+  border-radius: 8px;
+  background: var(--bg);
+  font: 1rem/1.5 var(--f-mono);
+}
+textarea {
+  resize: vertical;
+}
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 0;
+}
+legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+}
+.seg span {
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  border: 1px solid var(--faint);
+  cursor: pointer;
+}
+.seg label:first-of-type span {
+  border-radius: 8px 0 0 8px;
+}
+.seg label:last-of-type span {
+  border-radius: 0 8px 8px 0;
+  border-inline-start: 0;
+}
+.seg :checked + span {
+  background: var(--act);
+  color: var(--act-ink);
+}
+.seg :focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.bad-json {
+  min-height: 1.5em;
+  font-size: 0.93rem;
+  color: var(--ink);
+}
+.out {
+  display: flex;
+  flex-direction: column;
+  background: var(--term);
+  color: var(--term-ink);
+}
+.fire {
+  border-bottom: 1px solid var(--term-rule);
+}
+.out pre {
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+.config {
+  padding: 1.1rem 1.3rem;
+  white-space: pre-wrap;
+  border-bottom: 1px solid var(--term-rule);
+  color: var(--term-mut);
+}
+.log {
+  flex: 1 1 17rem;
+  height: 17rem;
+  padding: 1.1rem 1.3rem;
+  overflow-y: auto;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log div {
+  animation: print 0.2s;
+}
+.log div + div {
+  margin-top: 0.35rem;
+}
+.note {
+  color: var(--term-mut);
+}
+.fire {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1rem 1.3rem;
+}
+.fire button {
+  min-height: 2.75rem;
+  padding: 0 0.95rem;
+  border: 1px solid var(--term-rule);
+  border-radius: 8px;
+  background: var(--term-2);
+  color: var(--lv, #fafafa);
+  font: 600 0.93rem var(--f-mono);
+}
+.fire button:hover {
+  border-color: currentColor;
+  box-shadow: 0 0 16px -3px currentColor;
+}
+.fire .clear {
+  margin-inline-start: auto;
+  border-color: transparent;
+  background: none;
+  color: var(--term-mut);
+  font-family: var(--f-sans);
+}
+[data-level="debug"] {
+  --lv: #66bb6a;
+}
+[data-level="info"] {
+  --lv: #42a5f5;
+}
+[data-level="warn"] {
+  --lv: #fdd835;
+}
+[data-level="error"] {
+  --lv: #ef5350;
+}
+[data-level="fatal"] {
+  --lv: #ff7043;
+}
+.log .lv {
+  color: var(--lv, #fafafa);
+  font-weight: 600;
+}
+
+/* ── FAQ ── */
+.faq {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 2rem 4rem;
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+}
+details {
+  border-bottom: 1px solid var(--rule);
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 0.3s cubic-bezier(0.3, 0, 0.2, 1),
+    content-visibility 0.3s allow-discrete;
+}
+details[open]::details-content {
+  height: auto;
+}
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.1rem;
+  cursor: pointer;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary i {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat;
+  transition: rotate 0.3s;
+}
+details[open] summary i {
+  color: var(--act);
+  rotate: 45deg;
+}
+.answer {
+  max-width: 40em;
+  padding-bottom: 1.4rem;
+  color: var(--mut);
+}
+.answer p + p {
+  margin-top: 0.6rem;
+}
+.answer a {
+  color: var(--ink);
+}
+
+/* ── Close ── */
+.last {
+  max-width: 44rem;
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+  text-align: center;
+}
+.last .card {
+  margin-top: 2rem;
+  text-align: start;
+}
+footer {
+  background: var(--bar);
+}
+footer .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr));
+  gap: 2rem;
+  padding-block: 2.5rem;
+}
+footer p {
+  max-width: 17rem;
+  color: var(--mut);
+}
+footer b {
+  display: block;
+  font-size: 2.2rem;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+}
+footer h2 {
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+footer li a {
+  display: inline-block;
+  padding-block: 0.4rem;
+  color: var(--mut);
+  text-decoration: none;
+}
+footer li a:hover {
+  color: var(--ink);
+}
+
+/* ── Smaller screens ── */
+/* The flow turns downwards, and each side becomes one box. */
+@media (max-width: 64rem) {
+  .flow {
+    display: flex;
+    flex-direction: column;
+    max-width: 38rem;
+    margin-inline: auto;
+  }
+  .flow h3 {
+    padding-bottom: 0.6rem;
+  }
+  .flow .to {
+    order: 2;
+    padding: 0.8rem 0 0;
+  }
+  .flow ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    height: auto;
+    padding: 0.5rem;
+    border: 1px solid var(--rule-2);
+    border-radius: 14px;
+    background: var(--card);
+  }
+  .flow li {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 6rem;
+    margin: 0;
+    padding: 0.5rem 0.25rem;
+    border: 0;
+    background: none;
+    text-align: center;
+  }
+  .wires.wide {
+    display: none;
+  }
+  .wires.narrow {
+    display: block;
+    width: 100%;
+    max-width: 24rem;
+  }
+}
+@media (max-width: 56rem) {
+  /* The code and its output line up across all demos. */
+  .window {
+    grid-template-rows: subgrid;
+  }
+  .hero,
+  .pipeline .wrap,
+  .intro,
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero {
+    gap: 2.5rem;
+  }
+  .window,
+  .bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pipeline .wrap {
+    gap: 1.25rem;
+  }
+  .pipeline .wrap > div {
+    display: contents;
+  }
+  .lead {
+    margin: 0;
+  }
+  .stack {
+    position: static;
+    max-height: 34rem;
+  }
+  .pipeline ol {
+    order: 1;
+  }
+  footer .wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  footer p {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+@media (max-width: 36rem) {
+  .request .file .bar span {
+    display: none;
+  }
+  /* Wrap under the code, not under the line number, so nothing is cut off. */
+  .request .file pre {
+    mask: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .file .line {
+    width: 100%;
+    padding-inline-start: 3rem;
+    text-indent: -3rem;
+  }
+  .file .line::before {
+    text-indent: 0;
+  }
+  .flow li {
+    font-size: 0.93rem;
+  }
+  .flow .goes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .card {
+    padding: 1.1rem;
+  }
+  .window pre {
+    font-size: 0.8rem;
+  }
+  .scene {
+    padding-inline: 1rem;
+    --below: 3rem;
+    --stand: 2.5rem;
+  }
+  .install .tabs button {
+    flex-grow: 0;
+    gap: 0.35rem;
+    padding-inline: 0.55rem;
+  }
+  .install .logos img {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  /* Just the icon, so the command keeps the width. */
+  .js .way .copy {
+    justify-content: center;
+    width: 2.75rem;
+    padding: 0;
+  }
+  .way .copy span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* ── Motion ── */
+/* Only the looping parts stop. One-off effects, such as a new playground line, must still finish. */
+.stage.paused *,
+.stage.paused *::after,
+.paused .runtimes .pulse {
+  animation-play-state: paused !important;
+}
+.paused .pair,
+.paused .pair * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pulse {
+    display: none;
+  }
+  *,
+  *::before,
+  *::after,
+  ::details-content {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -4,11 +4,14 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/sync-readme.mjs && astro dev",
-    "build": "node scripts/sync-readme.mjs && astro build",
-    "preview": "astro preview"
+    "build": "node scripts/sync-readme.mjs && astro build && node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "share-image": "node scripts/share-image.mjs --save"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.42.0",
+    "@fontsource-variable/host-grotesk": "^6.0.1",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
     "astro": "^7.3.2"
   },
   "overrides": {

@@ -1,0 +1,11 @@
+---
+import { box } from "./iso";
+interface Props {
+  at: [number, number, number];
+  size: [number, number, number];
+}
+const { at, size } = Astro.props;
+const f = box(...at, ...size);
+---
+
+<g class="box"><path class="halo" d={f.left + f.right + f.top} /><path class="l" d={f.left} /><path class="r" d={f.right} /><path class="t" d={f.top} /><slot /></g>

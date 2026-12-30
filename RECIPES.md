@@ -406,7 +406,7 @@ Off by default in production (`NODE_ENV === "production"`) since it costs a sour
 The full entry ships masking, pretty rendering, and stack parsing whether or not your config uses them (output `type` is a runtime value, so bundlers cannot drop them). When bundle size matters more, `tslog/slim` is the same structured-JSON pipeline at less than half the size — and it fails HONESTLY: `mask` settings and `type: "pretty"` throw instead of being silently ignored.
 
 ```ts
-import { Logger } from "tslog/slim"; // ~9.8KB gzip vs ~20.7KB for the full browser entry
+import { Logger } from "tslog/slim"; // ~9.9KB gzip vs ~22.7KB for the full browser entry
 
 const log = new Logger({ name: "edge", bindings: { service: "checkout" } });
 log.info("request", { requestId: crypto.randomUUID() }); // same flat fields-first JSON

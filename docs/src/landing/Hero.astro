@@ -1,0 +1,39 @@
+---
+import Install from "./Install.astro";
+const { version } = Astro.props;
+// What you get without a logger, struck out, and what tslog does about it.
+const pairs = [
+  ['console.log("here")', "Logs that say where."],
+  ["[object Object]", "Objects you can read."],
+  ["password: hunter2", "Secrets stay masked."],
+];
+---
+
+<section class="hero wrap">
+  <div>
+    <h1>
+      <span class="sr">tslog, a TypeScript logger. Logs that say where. Objects you can read. Secrets stay masked.</span>
+      <span class="swap" aria-hidden="true">
+        {pairs.map(([bad, good], i) => (
+          <span class="pair" data-on={i === 0 ? "" : undefined}>
+            <span class="bad"><s>{bad}</s></span>
+            <span class="good">{good.split(" ").map((w, k) => <><span style={`--w:${k}`}>{w}</span>{" "}</>)}</span>
+          </span>
+        ))}
+      </span>
+    </h1>
+    <p class="lede">
+      tslog is a TypeScript logger for Node.js, browsers, Deno, Bun, React Native and workers. Output is readable while you build and structured JSON when you
+      ship, with no dependencies.
+    </p>
+    <p class="cta">
+      <a class="btn" href="/docs/">Read the docs</a>
+      <a class="more" href="#playground">Try it on this page</a>
+    </p>
+    <p class="fine">Version {version}, MIT licensed.</p>
+  </div>
+  <div class="card">
+    <h2>Add it to your project</h2>
+    <Install id="hero-install" />
+  </div>
+</section>

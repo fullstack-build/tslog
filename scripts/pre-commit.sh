@@ -19,3 +19,7 @@ fi
 npm run test
 npm run check
 npm run build
+
+# Keep the landing page's sample output and numbers in step with the code being committed.
+npm run update-landing
+git add docs/src/landing/captures.json docs/src/landing/facts.json
