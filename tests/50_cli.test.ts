@@ -254,6 +254,24 @@ describe("tslog/cli (M3.11)", () => {
       expect(parseCliArgs(["--level=3"])).toEqual({ minLevel: 3 });
     });
 
+    test("parses fractional and negative numeric levels as numbers", () => {
+      // Custom levels may use fractional ids (e.g. 3.5 between INFO and WARN);
+      // "--level 3.5" used to stay a string, resolve to no known level, and
+      // silently disable filtering altogether.
+      expect(parseCliArgs(["--level", "3.5"])).toEqual({ minLevel: 3.5 });
+      expect(parseCliArgs(["--level=3.5"])).toEqual({ minLevel: 3.5 });
+      expect(parseCliArgs(["--level=-1"])).toEqual({ minLevel: -1 });
+    });
+
+    test("a fractional string minLevel filters between the default levels", () => {
+      const formatter = createCliFormatter({ minLevel: "3.5", color: false });
+      expect(formatter.minLevelId).toBe(3.5);
+      const [info] = captureJsonLines((log) => log.info("dropped"));
+      const [warn] = captureJsonLines((log) => log.warn("kept"));
+      expect(formatter.transform(info)).toBeNull();
+      expect(formatter.transform(warn)).toContain("kept");
+    });
+
     test("ignores unknown flags and positional args without derailing the known ones", () => {
       // `kubectl logs api | npx tslog --follow -l warn app.log --no-color`: the unrecognized tokens are
       // skipped and the recognized flags around them still take effect.
