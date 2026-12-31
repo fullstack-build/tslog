@@ -117,3 +117,24 @@ jobs:
               run: npm run build
             - name: Run Deno tests
               run: deno test --allow-read --allow-env tests/deno_runner.ts
+
+    # The landing page shows real tslog output and links into the docs. Catch a change that breaks either before it is merged.
+    test-docs:
+        runs-on: ubuntu-latest
+        env:
+            CI: true
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 22
+            - run: npm ci
+            - name: Build
+              run: npm run build
+            - name: Update landing page data
+              run: npm run update-landing
+            - run: npm ci
+              working-directory: docs
+            - name: Build docs
+              run: npm run build
+              working-directory: docs

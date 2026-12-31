@@ -1,0 +1,82 @@
+---
+import "@fontsource-variable/host-grotesk/wght.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
+import "@fontsource/ibm-plex-mono/latin-600.css";
+import "../styles/tokens.css";
+import "../landing/landing.css";
+import tslog from "../../../package.json";
+import Faq from "../landing/Faq.astro";
+import Hello from "../landing/Hello.astro";
+import Hero from "../landing/Hero.astro";
+import Install from "../landing/Install.astro";
+import Pipeline from "../landing/Pipeline.astro";
+import Request from "../landing/Request.astro";
+import Runtimes from "../landing/Runtimes.astro";
+import Playground from "../landing/Playground.astro";
+import Stage from "../landing/Stage.astro";
+import Header from "../overrides/Header.astro";
+
+if (Object.keys("dependencies" in tslog ? (tslog.dependencies as object) : {}).length) throw new Error("The landing page says tslog has no dependencies. Update the text.");
+const title = "tslog: the unified TypeScript logger for every JavaScript runtime";
+const description =
+  "TypeScript logger for Node.js, browsers, Deno, Bun, React Native and workers. Readable logs while you build, structured JSON when you ship. No dependencies.";
+const repo = "https://github.com/fullstack-build/tslog";
+const footer = [
+  ["Docs", [["Getting started", "/docs/#install"], ["Log levels", "/docs/#log-levels"], ["Masking", "/docs/#masking-secrets"], ["Transports", "/docs/#transports"]]],
+  ["Moving over", [["From pino", "/docs/#from-pino"], ["From winston", "/docs/#from-winston"], ["From consola", "/docs/#from-consola"], ["From tslog v4", "/migration-v4-to-v5/"]]],
+  ["For agents", [["llms.txt", "/llms.txt"], ["Recipes", "/RECIPES.md"]]],
+  ["Project", [["GitHub", repo], ["npm", "https://www.npmjs.com/package/tslog"], ["Changelog", `${repo}/blob/master/CHANGELOG.md`], ["Sponsor", "https://github.com/sponsors/fullstack-build"]]],
+] as const;
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL("/assets/share.png", Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline>
+      // The docs used to live on this page. Send old deep links such as /#masking-secrets to /docs/.
+      if (location.hash && !["#demo", "#request", "#hello", "#runtimes", "#how", "#playground", "#faq", "#main"].includes(location.hash)) location.replace("/docs/" + location.hash);
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top"><Header /></header>
+    <main id="main">
+      <Hero version={tslog.version} />
+      <Stage />
+      <Runtimes />
+      <Request />
+      <Hello />
+      <Pipeline />
+      <Playground />
+      <Faq />
+      <section class="last wrap">
+        <h2>Add tslog to your project.</h2>
+        <div class="card"><Install id="last-install" /></div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <p><b>tslog</b>Made by <a href="https://fullstack.build">fullstack.build</a> and contributors. MIT licensed.</p>
+        {footer.map(([name, links]) => <nav aria-label={name}><h2>{name}</h2><ul>{links.map(([t, href]) => <li><a href={href}>{t}</a></li>)}</ul></nav>)}
+        <p class="marks">Other product names, logos and trademarks belong to their owners. Showing them here does not mean they endorse tslog. OpenTelemetry logo by the <a href="https://www.cncf.io">CNCF</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shown in one color.</p>
+      </div>
+    </footer>
+    <script>
+      import "../landing/landing.ts";
+    </script>
+  </body>
+</html>

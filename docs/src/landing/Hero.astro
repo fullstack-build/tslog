@@ -1,0 +1,23 @@
+---
+import Install from "./Install.astro";
+const { version } = Astro.props;
+---
+
+<section class="hero wrap">
+  <div>
+    <h1>The unified TypeScript logger for every JavaScript runtime.</h1>
+    <p class="lede">
+      Readable logs with file and line while you build, structured JSON when you ship. tslog masks secrets, has no dependencies, and works the same in Node.js,
+      browsers, Deno, Bun, React Native and workers.
+    </p>
+    <p class="cta">
+      <a class="btn" href="/docs/">Read the docs</a>
+      <a class="more" href="#playground">Try it on this page</a>
+    </p>
+    <p class="fine">Version {version}, MIT licensed.</p>
+  </div>
+  <div class="card">
+    <h2>Add it to your project</h2>
+    <Install id="hero-install" />
+  </div>
+</section>

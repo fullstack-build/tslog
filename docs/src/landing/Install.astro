@@ -1,0 +1,32 @@
+---
+import Copy from "./Copy.astro";
+import Logos from "./Logos.astro";
+import { runtimes } from "./runtimes";
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+const ways = [
+  ...runtimes,
+  { name: "Your coding agent", logos: [], code: "Read https://tslog.js.org/llms.txt and set up tslog in this project", note: "Paste this prompt into any agent." },
+];
+---
+
+<div class="install" data-tabs>
+  <div class="tabs" role="tablist" aria-label="Where will you use tslog?">
+    {ways.map((w, i) => (
+      <button role="tab" type="button" id={`${id}-tab-${i}`} aria-controls={`${id}-${i}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+        {w.logos.length ? <Logos names={w.logos} size={w.logos.length > 1 ? 18 : 26} /> : <span class="logos prompt" aria-hidden="true">&gt;_</span>}
+        {w.name}
+      </button>
+    ))}
+  </div>
+  <div class="panels">
+    {ways.map((w, i) => (
+    <div role="tabpanel" id={`${id}-${i}`} aria-labelledby={`${id}-tab-${i}`} data-on={i === 0 ? "" : undefined}>
+      <div class="way"><code>{w.code}</code><Copy text={w.code} /></div>
+      <p class="fine">{w.note}</p>
+    </div>
+    ))}
+  </div>
+</div>

@@ -1,0 +1,91 @@
+---
+import { Code } from "astro:components";
+import { toRecords } from "./ansi";
+import captures from "./captures.json";
+import auth from "./demos/request/auth.ts?raw";
+import checkout from "./demos/request/checkout.ts?raw";
+import db from "./demos/request/db.ts?raw";
+import middleware from "./demos/request/middleware.ts?raw";
+import orders from "./demos/request/orders.ts?raw";
+
+const files = [
+  { file: "checkout", role: "Browser", source: checkout, lines: [9, 10, 11, 12] },
+  { file: "middleware", role: "Server middleware", source: middleware, lines: [10, 11, 12, 14, 15] },
+  { file: "auth", role: "Auth", source: auth, lines: [7] },
+  { file: "orders", role: "Order handler", source: orders, lines: [9, 12] },
+  { file: "db", role: "Database code", source: db, lines: [9, 10, 12] },
+].map((f) => {
+  const rows = f.lines.map((n) => f.source.split("\n")[n - 1]);
+  const indent = Math.min(...rows.map((r) => r.search(/\S/)));
+  return { ...f, code: rows.map((r) => r.slice(indent)).join("\n") };
+});
+// The output names real lines. Stop the build if the cards no longer show one of them.
+for (const [, file, line] of captures.request.matchAll(/src\/(\w+)\.ts:(\d+)/g)) {
+  if (!files.some((f) => f.file === file && f.lines.includes(Number(line)))) throw new Error(`src/${file}.ts:${line} is in the output but on no card.`);
+}
+const numbered = (file: string, lines: number[]) => [
+  {
+    line(node: { properties: Record<string, unknown> }, i: number) {
+      node.properties["data-n"] = lines[i - 1];
+      node.properties["data-src"] = `${file}:${lines[i - 1]}`;
+    },
+  },
+];
+
+const records = toRecords(captures.request, ["src/db.ts:9"]).map((html) => ({
+  id: html.match(/req_(\d)/)?.[1],
+  // The first two tabs become columns, so the lines stay aligned at any size.
+  html: html
+    .replace(/^(?:<span[^>]*>)?(req_\d)(?:<\/span>)?(.*?)\t(.*?)\t/, '<span class="id">$1</span><span class="lvl">$2</span><span class="at">$3</span> ')
+    .replace("src/orders.ts:12", '<span class="caller">src/orders.ts:12</span>'),
+}));
+// The green line starts at the first line of the second request.
+const start = records.findIndex((r) => r.id === "2");
+
+const beats = [
+  ["It starts with a click.", "checkout.ts gives every click an id, logs it and sends the id to the server in a header."],
+  ["The server keeps the id.", "middleware.ts passes it to runInContext once. tslog adds it to every line the other files write."],
+  ["One request fails.", "The same order was sent twice. The database refuses the second one, and the browser gets a 500."],
+  ["Pick out its lines.", "Search for req_2. These seven lines are its whole path, from the click to the database and back."],
+  ["Go to the line.", "The stack names the call that failed, src/db.ts:9, and the line in orders.ts that made it."],
+];
+---
+
+<section class="request" id="request">
+  <div class="track">
+    <div class="pin wrap">
+      <div class="head">
+        <h2>Follow one request <span>from the browser to the database.</span></h2>
+        <p class="static">Two clicks reach the server at almost the same time. One fails at the database.</p>
+        <p class="sr">Two requests leave checkout.ts in the browser and pass through middleware.ts, auth.ts, orders.ts and db.ts on the server. The second fails at line 9 of db.ts and the browser gets a 500. Its seven log lines, from both sides, share the id req_2.</p>
+      </div>
+      <div class="ticks" aria-hidden="true">{beats.map(() => <i></i>)}</div>
+      <ol class="beats before">{beats.slice(0, 3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      <div class="app">
+        <div class="rail" aria-hidden="true">
+          {[1, 2].map((n) => <div class={`lane lane-${n}`}><i class="reach"></i><b class="pill">req_{n}</b></div>)}
+        </div>
+        <div class="shop" data-stop aria-hidden="true">
+          <p class="bar"><i></i><i></i><i></i><span>shop.example/checkout</span></p>
+          <p class="order">
+            <span><b>Order ord_42</b> Card 4242</span>
+            <span class="buy">Buy<i class="ring"></i><i class="ring"></i><svg class="cursor" viewBox="0 0 20 24" width="20" height="24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" /></svg></span>
+          </p>
+        </div>
+        {files.map((f) => (
+          <div class="file" data-stop>
+            <p class="bar"><b>{f.file}.ts</b><span>{f.role}</span></p>
+            <Code code={f.code} lang="ts" theme="css-variables" transformers={numbered(f.file, f.lines)} />
+          </div>
+        ))}
+        <p class="driver" data-stop><b>node:sqlite</b><span>Database driver, not your code</span></p>
+      </div>
+      <ol class="beats after" start="4">{beats.slice(3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      <div class="term output">
+        <p class="bar">Browser console and server output</p>
+        <pre tabindex="0" aria-label="Output of two requests">{records.slice(0, start).map((r) => <span class="rec" data-req={r.id} set:html={r.html} />)}<span class="tail">{records.slice(start).map((r) => <span class="rec" data-req={r.id} set:html={r.html} />)}</span></pre>
+      </div>
+      <svg class="link" aria-hidden="true"><path pathLength="1" /></svg>
+    </div>
+  </div>
+</section>

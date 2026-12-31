@@ -1,0 +1,9 @@
+---
+interface Props {
+  names: string[];
+  size: number;
+}
+const { names, size } = Astro.props;
+---
+
+<span class="logos">{names.map((n) => <img src={`/assets/logos/${n}.svg`} alt="" width={size} height={size} class={n === "deno" ? "mono" : undefined} />)}</span>
