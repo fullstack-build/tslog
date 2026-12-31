@@ -13,6 +13,8 @@
  * Budgets have headroom over the measured sizes at introduction (lite ~0.8KB, slim ~9.3KB, full
  * ~19.6KB); bump them CONSCIOUSLY in a commit that explains the growth, never to make a red check
  * pass.
+ *
+ * `--json` prints only the gzipped bytes per probe, for the landing page.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -29,6 +31,7 @@ const entryPath = (relative) => join(root, relative).replaceAll("\\", "/");
 
 const PROBES = [
   {
+    id: "lite",
     name: "tslog/lite (createLiteLogger, sub-logger)",
     budgetGzipBytes: 1_024,
     entry: `
@@ -38,6 +41,7 @@ const PROBES = [
     `,
   },
   {
+    id: "slim",
     name: "tslog/slim (Logger, json)",
     // 10_500 -> 11_000: errors nested in fields are serialized instead of dropped; measured 10_486 locally.
     // 11_000 -> 11_500: the own properties of an error are chosen by `errors.fields`; measured 10_850 locally.
@@ -50,6 +54,7 @@ const PROBES = [
     `,
   },
   {
+    id: "full",
     name: "tslog (browser entry, Logger, json)",
     // 21_500 -> 21_800: ansiToCssConsoleFormat (errors rendered as %c CSS on the browser console path).
     // 21_800 -> 22_200: MaskingEngine.maskError (logged Errors are cloned and masked instead of passed through).
@@ -77,6 +82,8 @@ const PROBES = [
 
 const workDir = mkdtempSync(join(tmpdir(), "tslog-size-"));
 let failed = false;
+const json = process.argv.includes("--json");
+const sizes = {};
 
 try {
   for (const probe of PROBES) {
@@ -97,6 +104,8 @@ try {
     const gzip = gzipSync(minified, { level: 9 }).length;
     const overBudget = gzip > probe.budgetGzipBytes;
     failed ||= overBudget;
+    sizes[probe.id] = gzip;
+    if (json) continue;
     const status = overBudget ? "OVER BUDGET" : "ok";
     console.log(
       `${status.padEnd(12)} ${probe.name}: ${(minified.length / 1024).toFixed(1)}KB min, ${(gzip / 1024).toFixed(2)}KB gzip (budget ${(probe.budgetGzipBytes / 1024).toFixed(2)}KB)`,
@@ -106,6 +115,10 @@ try {
   rmSync(workDir, { recursive: true, force: true });
 }
 
+if (json) {
+  console.log(JSON.stringify(sizes));
+  process.exit(0);
+}
 if (failed) {
   console.error("\ncheck-bundle-size: a probe exceeded its gzip budget — see above.");
   process.exit(1);

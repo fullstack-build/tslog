@@ -5,7 +5,13 @@ on:
     branches: [master]
     paths:
       - "docs/**"
+      - "src/**"
+      - "scripts/check-bundle-size.mjs"
       - "README.md"
+      - "MIGRATION_v4_to_v5.md"
+      - "RECIPES.md"
+      - "llms.txt"
+      - "package.json"
   workflow_dispatch:
 
 permissions:
@@ -25,12 +31,22 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # Measure the version being published, so the landing page never shows old output or numbers.
+      - run: npm ci
+      - name: Build tslog
+        run: npm run build
+      - name: Update landing page data
+        run: npm run update-landing
       - name: Install docs dependencies
         run: npm ci
         working-directory: docs
       - name: Build docs
         run: npm run build
         working-directory: docs
+      # If this fails, the committed image is published instead.
+      - name: Take the link preview image
+        run: npx playwright install --with-deps chromium && node docs/scripts/share-image.mjs
+        continue-on-error: true
       - uses: actions/upload-pages-artifact@v4
         with:
           path: docs/dist

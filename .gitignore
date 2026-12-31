@@ -102,6 +102,8 @@ CLAUDE.local.md
 # Astro (docs)
 docs/.astro/
 docs/src/content/docs/
+docs/public/llms.txt
+docs/public/RECIPES.md
 # TypeScript incremental-build state (not used by the current configs; never commit)
 *.tsbuildinfo
 

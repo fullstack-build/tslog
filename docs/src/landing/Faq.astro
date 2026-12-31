@@ -1,0 +1,27 @@
+---
+import { engines } from "../../../package.json";
+import facts from "./facts.json";
+
+const node = engines.node.match(/\d+/)?.[0];
+const faq = [
+  ["Is it faster than pino?", `<p>No. If raw JSON throughput on a Node.js server is your bottleneck, use pino. tslog is for when one logger has to work in the browser and on the server, and be readable without extra packages.</p><p>For hot paths, JSON mode skips stack capture and batches writes to stdout by default.</p>`, "Performance notes", "/docs/#performance"],
+  ["How big is it in a browser bundle?", `<p>About ${facts.fullKB} KB gzipped for the full build. <code>tslog/slim</code> is about ${facts.slimKB} KB: it keeps JSON output, child loggers, middleware and transports, and leaves out masking, pretty output and stack capture.</p>`, "Pick a build", "/docs/#which-build-should-i-use"],
+  ["Will masking catch every secret?", `<p>It catches what you tell it to. Field names and paths cover structured data. A secret pasted into a message string needs a <code>regex</code> rule, so add one for the token shapes you use. Names and patterns also reach inside maps and sets.</p>`, "Masking options", "/docs/#masking-secrets"],
+  ["Does the request id work in every runtime?", `<p>On Node.js, Deno and Bun it works without setup. On Cloudflare Workers you pass in an <code>AsyncLocalStorage</code>. In browsers and React Native the function still runs, but no id is attached.</p>`, "Request ids", "/docs/#first-class-support-for-agents--llms"],
+  ["Do line numbers work with bundled TypeScript?", `<p>For errors, yes. On Node.js, Bun and Deno, tslog reads the source map of the compiled file and reports the original position. That is on by default outside production, and <code>TSLOG_SOURCE_MAPS=on</code> forces it. In browsers, DevTools does this job.</p>`, "Source-mapped positions", "/docs/#source-mapped-error-positions-node-bun--deno"],
+  ["Can I use it with CommonJS or older Node.js?", `<p>Version 5 ships as ES modules only and needs Node.js ${node} or newer. CommonJS code can still load it: <code>require("tslog")</code> works on Node.js 22.12 or newer.</p>`, "Moving from v4 to v5", "/migration-v4-to-v5/"],
+  ["How do I move over from another logger?", `<p>There are side-by-side guides for pino, winston and consola. If your tooling expects pino's log format, the pino preset writes it.</p>`, "Migration guides", "/docs/#migrating-from-pino-winston-or-consola"],
+];
+---
+
+<section class="faq wrap" id="faq">
+  <h2>Questions and answers</h2>
+  <div>
+    {faq.map(([q, a, link, href]) => (
+      <details>
+        <summary><h3>{q}</h3><i aria-hidden="true"></i></summary>
+        <div class="answer"><Fragment set:html={a} /><p><a href={href}>{link}</a></p></div>
+      </details>
+    ))}
+  </div>
+</section>

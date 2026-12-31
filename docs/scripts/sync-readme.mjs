@@ -2,7 +2,7 @@
  * Transforms the root README.md and MIGRATION_v4_to_v5.md into Starlight-compatible
  * docs pages. Keeps the root markdown files as the single source of truth.
  */
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,7 +43,7 @@ function convertGithubAlerts(md) {
 
 // tslog's default level colors (verbatim from src/render/styles.ts), reused
 // so the "Log levels" table's name column matches the pretty-print output
-// exactly — same tokens as the homepage hero terminal.
+// exactly.
 const LEVEL_NAMES = ["SILLY", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"];
 
 // Docs-only: replace the "id | name | method" markdown table with a raw HTML
@@ -124,6 +124,9 @@ let content = readme
     /<a href="#life_cycle">"Lifecycle of a log message"<\/a>/g,
     '[Lifecycle of a log message](#lifecycle-of-a-log-message)'
   )
+  // The landing page shows live output, so the README's screenshot stays on GitHub
+  .replace(/^!\[tslog pretty output\].*\n/m, "")
+  .replace(/\]\((?:\.\/)?RECIPES\.md\)/g, "](https://github.com/fullstack-build/tslog/blob/master/RECIPES.md)")
   // Point the migration-guide link at the generated docs page instead of the repo file
   .replace(/\]\(\.\/MIGRATION_v4_to_v5\.md\)/g, "](/migration-v4-to-v5)")
   // Strip the leading emoji from each Highlights bullet (docs render them as
@@ -144,7 +147,12 @@ const outDir = resolve(
   "../src/content/docs"
 );
 mkdirSync(outDir, { recursive: true });
-writeFileSync(resolve(outDir, "index.md"), frontmatter + content);
+// The landing page (src/pages/index.astro) owns "/", so the README lives at /docs/.
+rmSync(resolve(outDir, "index.md"), { force: true });
+writeFileSync(resolve(outDir, "docs.md"), frontmatter + content);
+
+// Serve the agent-facing files next to the site, so an agent can be pointed at a URL.
+for (const file of ["llms.txt", "RECIPES.md"]) copyFileSync(resolve(root, file), resolve(outDir, "../../../public", file));
 
 // Generate the migration guide as its own Starlight page from the root source.
 const migration = readFileSync(resolve(root, "MIGRATION_v4_to_v5.md"), "utf-8");
@@ -160,7 +168,7 @@ const migrationContent = convertGithubAlerts(
     .replace(/^# .+\n/, "")
 );
 // Prepend a "back to docs" link so deep pages are never a dead end.
-const backLink = `[← Back to tslog docs](/)\n\n`;
+const backLink = `[← Back to tslog docs](/docs/)\n\n`;
 writeFileSync(
   resolve(outDir, "migration-v4-to-v5.md"),
   migrationFrontmatter + backLink + migrationContent

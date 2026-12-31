@@ -1,0 +1,45 @@
+---
+const levels = ["silly", "trace", "debug", "info", "warn", "error", "fatal"];
+---
+
+<section class="playground wrap" id="playground">
+  <div class="intro">
+    <h2>This is the real thing. <span>Press a level.</span></h2>
+    <p>tslog is running on this page. Change the settings and the next line changes with them. Nothing you type leaves your browser.</p>
+  </div>
+  <div class="bench">
+    <form>
+      <fieldset class="seg">
+        <legend>Output</legend>
+        <label><input type="radio" name="type" value="pretty" checked /><span>Pretty</span></label>
+        <label><input type="radio" name="type" value="json" /><span>JSON</span></label>
+      </fieldset>
+      <label class="field" for="pg-min">Lowest level to print
+        <select id="pg-min">{levels.map((l) => <option value={l.toUpperCase()} selected={l === "debug"}>{l.toUpperCase()}</option>)}</select>
+      </label>
+      <label class="field" for="pg-mask">Fields to mask
+        <input id="pg-mask" type="text" value="card, token" spellcheck="false" autocomplete="off" />
+      </label>
+      <label class="field" for="pg-msg">Message
+        <input id="pg-msg" type="text" value="placing order" autocomplete="off" />
+      </label>
+      <label class="field" for="pg-data">Data, as JSON
+        <textarea id="pg-data" rows="5" spellcheck="false" aria-describedby="pg-error">{`{
+  "id": "ord_42",
+  "card": "4242",
+  "total": 59.9
+}`}</textarea>
+      </label>
+      <p id="pg-error" class="bad-json" role="status"></p>
+    </form>
+    <div class="out">
+      <div class="fire">
+        {levels.map((l) => <button type="button" data-level={l}>{l}</button>)}
+        <button type="button" class="clear" data-clear>Clear</button>
+      </div>
+      <pre class="config" id="pg-config" tabindex="0" aria-label="Logger settings as code"></pre>
+      <pre class="log" id="pg-log" tabindex="0" role="log" aria-label="tslog output"></pre>
+      <noscript><p>The playground needs JavaScript.</p></noscript>
+    </div>
+  </div>
+</section>

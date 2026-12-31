@@ -1,0 +1,54 @@
+---
+import { Code } from "astro:components";
+import captures from "./captures.json";
+import { toRecords } from "./ansi";
+import develop from "./demos/develop.ts?raw";
+import mask from "./demos/mask.ts?raw";
+import ship from "./demos/ship.ts?raw";
+
+// `lines` are the source lines that explain the highlighted `marks` in the output.
+const demos = [
+  { id: "develop", tab: "Develop", say: "Every line names the file it came from, and errors point at the throw.", code: develop, lines: [10], marks: ["src/develop.ts:10"] },
+  { id: "mask", tab: "Mask", say: "Name the fields that must never be printed. tslog replaces their values, also in nested objects.", code: mask, lines: [6, 7], marks: ["[***]"] },
+  { id: "ship", tab: "Ship", say: "Switch to JSON for production and send it wherever your logs live.", code: ship, lines: [4], marks: [] },
+].map((d) => {
+  const code = d.code.trimEnd();
+  const records = toRecords(captures[d.id as keyof typeof captures], d.marks);
+  const typed = code.split("\n").length * 0.055 + 0.5;
+  return { ...d, code, records, typed, total: typed + records.length * 1.1 + 5.5 };
+});
+
+---
+
+<section class="stage" id="demo" aria-label="tslog in three short demos">
+  <div class="tabs" role="tablist" aria-label="Demos">
+    {demos.map((d, i) => (
+      <button role="tab" type="button" id={`tab-${d.id}`} aria-controls={`demo-${d.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} style={`--total:${d.total}s`}>{d.tab}</button>
+    ))}
+    <button class="pause" type="button" data-pause hidden>
+      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="currentColor"><path class="i-pause" d="M2 1h3v10H2zM7 1h3v10H7z"></path><path class="i-play" d="M2 1l9 5-9 5z"></path></svg>
+      <span>Pause</span>
+    </button>
+  </div>
+  <div class="scene">
+    <div class="demos">
+      <div class="cast" aria-hidden="true"></div>
+      {demos.map((d, i) => (
+        <div class="demo" role="tabpanel" id={`demo-${d.id}`} aria-labelledby={`tab-${d.id}`} data-on={i === 0 ? "" : undefined} style={`--typed:${d.typed}s;--records:${d.records.length}`}>
+          <p class="say">{d.say}</p>
+          <div class="window">
+            <div class="source">
+              <p class="bar">{d.id}.ts</p>
+              <div class="code" data-lines={d.lines.join()}><Code code={d.code} lang="ts" theme="css-variables" /></div>
+            </div>
+            <div class="term">
+              <p class="bar">node src/{d.id}.ts</p>
+              <pre tabindex="0" aria-label={`Output of ${d.id}.ts`}>{d.records.map((r, k) => <span class="rec" style={`--k:${k}`} set:html={r} />)}</pre>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+    <div class="horizon" aria-hidden="true"></div>
+  </div>
+</section>

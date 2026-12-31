@@ -1,0 +1,43 @@
+/*
+ * Colours and type shared by the landing page and the docs. The site is dark only.
+ *
+ * Slate darks with a lime neon for the thing to look at or press. Blue is only
+ * used for logs on their way into tslog; lime is what comes out.
+ */
+:root {
+  --f-sans: "Host Grotesk Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --bg: #0c0f16;
+  --bar: #10141d;
+  --card: #131823;
+  --card-2: #1c2331;
+  --ink: #f2f5fa;
+  --mut: #a6b0c2;
+  --faint: #7f8aa0;
+  --rule: #222a39;
+  --rule-2: #364156;
+  --act: #adfa1d;
+  --act-ink: #0f172a;
+  --link: #c4fb62;
+  --in: #00c2ff;
+  --string: #9adcf7;
+  --focus: var(--act);
+
+  /* Neon: a tight bright halo, then a wide faint one. */
+  --glow: 0 0 4px rgb(173 250 29 / 0.35), 0 0 22px rgb(173 250 29 / 0.18);
+  --glow-text: 0 0 14px rgb(173 250 29 / 0.3);
+
+  /* Faces of the isometric drawings, lit from the upper left. */
+  --iso-top: #1e2635;
+  --iso-left: #10141e;
+  --iso-right: #171d2a;
+  --iso-edge: #5f6d87;
+
+  --term: #090b11;
+  --term-2: #151a26;
+  --term-rule: #222a39;
+  --term-ink: #e8ebf1;
+  --term-mut: #98a2b4;
+  color-scheme: dark;
+}

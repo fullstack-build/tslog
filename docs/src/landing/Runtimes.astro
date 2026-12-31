@@ -1,0 +1,46 @@
+---
+import Logos from "./Logos.astro";
+import { runtimes } from "./runtimes";
+// The first three have logos from simple-icons. The others get a plain icon, drawn on a 24 by 24 grid.
+const services = [
+  { name: "Sentry", logo: "sentry", what: "Issues and logs", href: "/docs/#sentry" },
+  { name: "Better Stack", logo: "betterstack", what: "JSON over HTTP", href: "/docs/#better-stack-logtail" },
+  { name: "OpenTelemetry", logo: "opentelemetry", what: "OTLP over HTTP", href: "/docs/#opentelemetry--tslogotel" },
+  { name: "Axiom", icon: "M4 6h16M4 12h16M4 18h10", what: "JSON over HTTP", href: "/docs/#axiom" },
+  { name: "Your own API", icon: "M8 5 2 12l6 7M16 5l6 7-6 7", what: "Any HTTP endpoint", href: "/docs/#built-in-transport-subpaths" },
+  { name: "Files and stdout", icon: "M6 2.5h8l5 5v14H6zM14 2.5v5h5M9.5 13h6M9.5 17h6", what: "JSON or readable text", href: "/docs/#transports" },
+];
+// Lines run from the runtimes into tslog (a), and from tslog out to the services (b).
+const across = (y: number, out: boolean) => (out ? `M0 240C110 240 100 ${y} 220 ${y}` : `M0 ${y}C120 ${y} 110 240 220 240`);
+const down = (x: number, out: boolean) => (out ? `M180 0C180 50 ${x} 25 ${x} 80` : `M${x} 0C${x} 55 180 30 180 80`);
+const wires = (out: boolean) => [
+  { cls: "wide", box: "0 0 220 480", lines: [40, 120, 200, 280, 360, 440].map((y) => across(y, out)) },
+  { cls: "narrow", box: "0 0 360 80", lines: [60, 180, 300].map((x) => down(x, out)) },
+];
+---
+
+<section class="runtimes wrap" id="runtimes">
+  <h2>From any runtime <span>to any log service.</span></h2>
+  <p>The same Logger works in every runtime below. tslog has no dependencies, and transports are separate imports, so your bundle only holds the ones you use.</p>
+  <div class="flow">
+    <h3 class="from">Where your code runs</h3>
+    <ul class="runs">{runtimes.map((r) => <li><Logos names={r.logos} size={r.logos.length > 1 ? 18 : 32} />{r.name}</li>)}</ul>
+    {[false, true].map((out) => (
+      <>
+        {out && <b class="node">tslog</b>}
+        {wires(out).map((f) => (
+          <svg class:list={["wires", out ? "b" : "a", f.cls]} viewBox={f.box} aria-hidden="true">
+            {f.lines.map((d, i) => (
+              <g style={`--i:${(i * 5) % f.lines.length}`}>
+                <path class="halo" d={d} /><path class="wire" d={d} /><path class="pulse trail" d={d} pathLength="100" /><path class="pulse" d={d} pathLength="100" />
+              </g>
+            ))}
+          </svg>
+        ))}
+      </>
+    ))}
+    <h3 class="to">Where your logs go</h3>
+    <ul class="goes">{services.map((s) => <li>{s.logo ? <Logos names={[s.logo]} size={24} /> : <span class="logos"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={s.icon} /></svg></span>}<span><a href={s.href}>{s.name}</a><small>{s.what}</small></span></li>)}</ul>
+  </div>
+  <p><a href="https://openclaw.ai">OpenClaw</a> uses tslog for its agent logs.</p>
+</section>

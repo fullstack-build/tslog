@@ -140,9 +140,14 @@ src/
     ├── wrapConsole.ts        └── cli.ts   # tslog bin (NDJSON pretty-printer)
 ```
 
-**Log lifecycle:** `log()` → mask → build logObj → attach `_logMeta` → middleware (`use`) → format → transports (`render/` formats; per-transport `format` can override).
+**Log lifecycle:** `log()` → level check → middleware (`use`) → mask → build logObj → attach `_logMeta` → format → transports (`render/` formats; per-transport `format` can override).
 
 **7 default log levels:** silly(0), trace(1), debug(2), info(3), warn(4), error(5), fatal(6). Add more via the `customLevels` setting or `addLevel()`.
+
+## Docs site (`docs/`)
+
+- Astro + Starlight, deployed to tslog.js.org. The landing page is `docs/src/pages/index.astro` with its parts in `docs/src/landing/`; the README is generated into `/docs/` by `docs/scripts/sync-readme.mjs`. Shared colors and fonts live in `docs/src/styles/tokens.css`.
+- The landing page's playground imports the library from `src/`. Its demos replay output captured from `docs/src/landing/demos/`, and its bundle sizes are measured. `npm run update-landing` (after `npm run build`) refreshes both; the pre-commit hook and the docs deploy run it, and CI's `test-docs` job builds the site on every PR. The version, Node.js requirement and dependency claim come from `package.json` at build time. The wording is written by hand, so check it when a feature changes.
 
 ## Git Workflow
 
