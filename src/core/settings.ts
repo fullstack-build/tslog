@@ -36,6 +36,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "mask",
   "stack",
   "meta",
+  "errors",
   "prefix",
   "attachedTransports",
   "middleware",
@@ -67,6 +68,7 @@ const KNOWN_GROUP_KEYS: Record<string, Set<string>> = {
   mask: new Set(["keys", "caseInsensitive", "regex", "placeholder", "paths", "censor", "hashLabel"]),
   stack: new Set(["capture", "internalFramePatterns"]),
   meta: new Set(["property", "attachContext"]),
+  errors: new Set(["fields"]),
 };
 
 /**
@@ -165,9 +167,131 @@ export function emitConfigWarning(message: string): void {
   }
 }
 
+/** One problem found in the user's settings. */
+interface ISettingIssue {
+  code: string;
+  setting: string;
+  message: string;
+  suggestion: string;
+}
+
+// Mask settings without effect that production already reported, by setting name.
+const reportedMaskSettings = new Set<string>();
+
+/** Appended to every report about a mask setting that is ignored. */
+const MASKS_NOTHING = ' This setting has no effect and masks nothing. Example: mask: { keys: ["password"] }.';
+
+/** Read one setting without throwing (hostile getters and Proxies count as unset). */
+function readSetting(settings: object, key: string): unknown {
+  try {
+    return (settings as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+/** The own enumerable keys of a settings object, or none when a Proxy trap throws. */
+function settingKeys(settings: object): string[] {
+  try {
+    return Object.keys(settings);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether an unknown top-level key was probably meant to mask something: by its name (`maskFields`,
+ * `redact`, `censor`), or as a misspelled `mask` whose value looks like the group. The value check keeps
+ * short unrelated names (`task`, `mark`) from being taken for it.
+ */
+function looksLikeMaskSetting(settings: object, key: string): boolean {
+  if (/mask|redact|censor/i.test(key)) {
+    return true;
+  }
+  if (editDistance(key, "mask", 2) > 2) {
+    return false;
+  }
+  const value = readSetting(settings, key);
+  return typeof value === "object" && value !== null && ["keys", "paths", "regex"].some((name) => Object.hasOwn(value, name));
+}
+
+/**
+ * Report settings that are silently ignored: a stale v4 flat key (`maskValuesOfKeys`), a typo'd group
+ * (`masks:`), or a typo inside a group (`json: { messagKey }`). TypeScript catches literal typos at compile
+ * time, but JS callers, spread/merged configs, and JSON-loaded configs only have this check. With
+ * `maskOnly`, everything that does not concern masking is skipped.
+ */
+function reportIgnoredKeys(settings: object, report: (issue: ISettingIssue) => void, maskOnly: boolean): void {
+  for (const key of settingKeys(settings)) {
+    if (KNOWN_TOP_LEVEL_KEYS.has(key)) {
+      continue;
+    }
+    const masks = looksLikeMaskSetting(settings, key);
+    if (maskOnly && !masks) {
+      continue;
+    }
+    const consequence = masks ? MASKS_NOTHING : "";
+    // hasOwn guard: keys named after Object.prototype members ("constructor", "toString") must not
+    // resolve prototype methods as migration hints.
+    const migrated = Object.hasOwn(V4_KEY_MIGRATIONS, key) ? V4_KEY_MIGRATIONS[key] : undefined;
+    if (migrated != null) {
+      report({
+        code: "V4_FLAT_KEY",
+        setting: key,
+        message: `"${key}" was removed in v5 — use ${migrated} instead (see MIGRATION_v4_to_v5.md).${consequence}`,
+        suggestion: `Move "${key}" to ${migrated}.`,
+      });
+      continue;
+    }
+    const closest = nearestKey(key, KNOWN_TOP_LEVEL_KEYS) ?? (masks ? "mask" : undefined);
+    report({
+      code: "UNKNOWN_SETTING",
+      setting: key,
+      message: `unknown setting "${key}"${closest != null ? ` — did you mean "${closest}"?` : ""}${consequence}`,
+      suggestion: closest != null ? `Rename "${key}" to "${closest}".` : `Remove "${key}" — it is not a tslog setting.`,
+    });
+  }
+  for (const [group, knownKeys] of Object.entries(maskOnly ? { mask: KNOWN_GROUP_KEYS.mask } : KNOWN_GROUP_KEYS)) {
+    const masks = group === "mask";
+    const consequence = masks ? MASKS_NOTHING : "";
+    const invalidMask = (setting: string, expected: string): void =>
+      report({
+        code: "INVALID_MASK",
+        setting,
+        message: `${setting} must be ${expected}.${consequence}`,
+        suggestion: 'Use e.g. mask: { keys: ["password"], paths: ["user.token"] }.',
+      });
+    const groupValue = readSetting(settings, group);
+    if (groupValue == null || typeof groupValue !== "object" || Array.isArray(groupValue)) {
+      // `mask: ["password"]` or `mask: true` configures nothing. `false` reads as "off", which is what it does.
+      if (masks && groupValue != null && groupValue !== false) {
+        invalidMask("mask", "an object");
+      }
+      continue;
+    }
+    for (const key of settingKeys(groupValue)) {
+      if (knownKeys.has(key)) {
+        // A string is iterable, so `keys: "password"` would become one mask key per letter.
+        if (masks && (key === "keys" || key === "paths") && typeof readSetting(groupValue, key) === "string") {
+          invalidMask(`mask.${key}`, "an array");
+        }
+        continue;
+      }
+      const closest = nearestKey(key, knownKeys);
+      report({
+        code: "UNKNOWN_SETTING",
+        setting: `${group}.${key}`,
+        message: `unknown setting "${group}.${key}"${closest != null ? ` — did you mean "${group}.${closest}"?` : ""}${consequence}`,
+        suggestion: closest != null ? `Rename "${group}.${key}" to "${group}.${closest}".` : `Remove "${group}.${key}" — it is not a tslog setting.`,
+      });
+    }
+  }
+}
+
 /**
  * Validate user-provided settings (E6). By default this is a best-effort developer aid: it warns (in
- * development only) about likely mistakes, never throws, and never changes behavior. When the opt-in
+ * development only, except for mask settings that have no effect) about likely mistakes, never throws, and
+ * never changes behavior. When the opt-in
  * `strictConfig: true` setting is set, the same hard misconfigurations instead throw a typed
  * {@link TslogConfigError} (with a `code`, `setting`, and `suggestion`) — regardless of `NODE_ENV`, so a
  * strict config fails fast in production too. The out-of-range placeholder/minLevel checks are unchanged.
@@ -177,13 +301,24 @@ export function validateSettingsParam<LogObj>(settings: ISettingsParam<LogObj> |
     return;
   }
   const strict = settings.strictConfig === true;
-  // Skip the whole pass when neither strict-mode is on nor dev warnings are enabled (production default).
+  // Production default: skip everything except mask settings that have no effect. Those leave secrets in
+  // plain text, so they are reported there too, once per setting and process (never per sub-logger).
   if (!strict && !devWarningsEnabled()) {
+    reportIgnoredKeys(
+      settings,
+      (issue) => {
+        if (!reportedMaskSettings.has(issue.setting) && safeEnvGet("TSLOG_DISABLE_WARNINGS") == null) {
+          reportedMaskSettings.add(issue.setting);
+          emitConfigWarning(issue.message);
+        }
+      },
+      true,
+    );
     return;
   }
 
   // In strict mode a hard error throws the typed TslogConfigError; otherwise it emits a dev warning.
-  const report = (issue: { code: string; setting: string; message: string; suggestion: string }): void => {
+  const report = (issue: ISettingIssue): void => {
     if (strict) {
       throw new TslogConfigError(issue);
     }
@@ -270,72 +405,7 @@ export function validateSettingsParam<LogObj>(settings: ISettingsParam<LogObj> |
     }
   }
 
-  // Unknown / relocated settings keys — the #1 hazard of the grouped-settings migration. A stale v4
-  // flat key (`maskValuesOfKeys`), a typo'd group (`masks:`), or a typo inside a group
-  // (`json: { messagKey }`) would otherwise be silently ignored; for masking that means secrets
-  // logged in plaintext. TypeScript catches literal typos at compile time, but JS callers,
-  // spread/merged configs, and JSON-loaded configs only have this check.
-  // Enumeration is guarded: a hostile Proxy (throwing ownKeys trap) must not crash construction in
-  // warn-only mode. `report` still throws for strictConfig — only the key ENUMERATION is defensive.
-  let topLevelKeys: string[] = [];
-  try {
-    topLevelKeys = Object.keys(settings);
-  } catch {
-    // unreadable settings object — skip the key checks, the resolved defaults still apply
-  }
-  for (const key of topLevelKeys) {
-    if (KNOWN_TOP_LEVEL_KEYS.has(key)) {
-      continue;
-    }
-    // hasOwn guard: keys named after Object.prototype members ("constructor", "toString") must not
-    // resolve prototype methods as migration hints.
-    const migrated = Object.hasOwn(V4_KEY_MIGRATIONS, key) ? V4_KEY_MIGRATIONS[key] : undefined;
-    if (migrated != null) {
-      report({
-        code: "V4_FLAT_KEY",
-        setting: key,
-        message: `"${key}" was removed in v5 — use ${migrated} instead (see MIGRATION_v4_to_v5.md).`,
-        suggestion: `Move "${key}" to ${migrated}.`,
-      });
-      continue;
-    }
-    const closest = nearestKey(key, KNOWN_TOP_LEVEL_KEYS);
-    report({
-      code: "UNKNOWN_SETTING",
-      setting: key,
-      message: `unknown setting "${key}"${closest != null ? ` — did you mean "${closest}"?` : ""}`,
-      suggestion: closest != null ? `Rename "${key}" to "${closest}".` : `Remove "${key}" — it is not a tslog setting.`,
-    });
-  }
-  for (const [group, knownKeys] of Object.entries(KNOWN_GROUP_KEYS)) {
-    let groupValue: unknown;
-    try {
-      groupValue = (settings as unknown as Record<string, unknown>)[group];
-    } catch {
-      continue;
-    }
-    if (groupValue == null || typeof groupValue !== "object" || Array.isArray(groupValue)) {
-      continue;
-    }
-    let groupKeys: string[] = [];
-    try {
-      groupKeys = Object.keys(groupValue);
-    } catch {
-      continue;
-    }
-    for (const key of groupKeys) {
-      if (knownKeys.has(key)) {
-        continue;
-      }
-      const closest = nearestKey(key, knownKeys);
-      report({
-        code: "UNKNOWN_SETTING",
-        setting: `${group}.${key}`,
-        message: `unknown setting "${group}.${key}"${closest != null ? ` — did you mean "${group}.${closest}"?` : ""}`,
-        suggestion: closest != null ? `Rename "${group}.${key}" to "${group}.${closest}".` : `Remove "${group}.${key}" — it is not a tslog setting.`,
-      });
-    }
-  }
+  reportIgnoredKeys(settings, report, false);
 
   // Custom placeholders: a plain object of callbacks whose names are usable as `{{token}}` and do not
   // shadow a built-in. A valid custom name is then accepted by the template and styles checks below.
@@ -560,6 +630,10 @@ export function normalizeSettings<LogObj>(settings?: ISettingsParam<LogObj>): IS
     meta: {
       property: settings?.meta?.property ?? "_logMeta",
       attachContext: settings?.meta?.attachContext ?? true,
+    },
+    errors: {
+      // `false` is a meaningful value (print no extra field), so only nullish falls back to the default.
+      fields: settings?.errors?.fields ?? "primitive",
     },
     prefix: [...(settings?.prefix ?? [])],
     // Bare TransportFns passed via settings are normalized into Transports so the resolved-settings

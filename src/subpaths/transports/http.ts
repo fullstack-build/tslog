@@ -58,7 +58,8 @@ export interface IHttpTransportOptions<LogObj> {
   url: string;
   /**
    * Extra request headers merged over the defaults. The transport sets `content-type` itself
-   * (`application/x-ndjson` for NDJSON, `application/json` for the array body) unless you override it here.
+   * (`application/x-ndjson` for NDJSON, `application/json` for the array body) unless you override it here,
+   * in any letter case.
    */
   headers?: Record<string, string>;
   /**
@@ -188,6 +189,9 @@ export function httpTransport<LogObj>(options: IHttpTransportOptions<LogObj>): H
 
   const url = options.url;
   const headers = options.headers ?? {};
+  // Header names are case-insensitive: a caller-supplied "Content-Type" must replace the default, not sit
+  // next to a lowercase "content-type" (fetch would combine the two).
+  const hasContentType = Object.keys(headers).some((key) => key.toLowerCase() === "content-type");
   const batchSize = options.batchSize != null && options.batchSize > 0 ? options.batchSize : 100;
   const flushIntervalMs = options.flushIntervalMs ?? 0;
   const bodyFormat: HttpBodyFormat = options.bodyFormat ?? "ndjson";
@@ -269,9 +273,6 @@ export function httpTransport<LogObj>(options: IHttpTransportOptions<LogObj>): H
         await backoff(attempt - 1);
       }
       try {
-        // Header names are case-insensitive: a caller-supplied "Content-Type" must replace the
-        // default, not sit next to a lowercase "content-type" (fetch would combine the two).
-        const hasContentType = Object.keys(headers).some((key) => key.toLowerCase() === "content-type");
         const init: HttpRequestInit = {
           method: "POST",
           headers: hasContentType ? { ...headers } : { "content-type": contentType, ...headers },

@@ -1,5 +1,7 @@
-import type { IErrorObject, IStackFrame } from "../interfaces.js";
-import { safeErrorString, safeGetCause, toError } from "../internal/errorUtils.js";
+import type { IErrorObject, IStackFrame, TErrorFields } from "../interfaces.js";
+import { toError } from "../internal/errorCauses.js";
+import { keepNativeError, setNativeError } from "../internal/errorFields.js";
+import { isRealError, safeErrorString, safeGetCause } from "../internal/errorUtils.js";
 
 /**
  * Runtime-agnostic dependencies the log-object builders need. The monolith reached for the
@@ -16,6 +18,32 @@ export interface LogObjDeps {
   getErrorTrace: (error: Error) => IStackFrame[];
   /** Maximum depth to follow the `error.cause` chain before stopping. */
   maxErrorCauseDepth: number;
+  /** The live `errors.fields` setting. */
+  errorFields?: () => TErrorFields | undefined;
+}
+
+/** The part of {@link LogObjDeps} that serializing one error needs. */
+type ErrorDeps = Pick<LogObjDeps, "getErrorTrace" | "maxErrorCauseDepth" | "errorFields">;
+
+/** The deps of the logger that owns a resolved-settings object: a renderer only receives the settings. */
+const depsBySettings = new WeakMap<object, ErrorDeps>();
+
+/** Remember the deps of the logger that owns `settings` (called once per logger construction). */
+export function bindLogObjDeps(settings: object, deps: ErrorDeps): void {
+  depsBySettings.set(settings, deps);
+}
+
+/**
+ * Serialize an Error found inside user data while rendering, exactly like one passed as a log argument.
+ * Without the settings of a real logger there is no stack parser, so the frame list stays empty.
+ * An error that is already serialized is returned as it is.
+ */
+export function serializeNestedError(error: Error | IErrorObject, settings?: object): IErrorObject {
+  if (!isRealError(error)) {
+    return error;
+  }
+  const deps = settings !== undefined ? depsBySettings.get(settings) : undefined;
+  return toErrorObject(error, deps ?? { getErrorTrace: () => [], maxErrorCauseDepth: 5 });
 }
 
 /** True for any non-null object or array. */
@@ -53,8 +81,8 @@ export function cloneError<T extends Error>(error: T): T {
 
 /**
  * Deeply clones a value while executing any zero-purpose field that is a function (e.g. a `requestId`
- * generator on the default LogObj), so every log gets a freshly evaluated value. Arrays and Dates are
- * cloned; objects are rebuilt with the source's prototype and per-property enumerability as plain writable
+ * generator on the default LogObj), so every log gets a freshly evaluated value. Arrays, Dates, Maps and Sets
+ * are cloned; objects are rebuilt with the source's prototype and per-property enumerability as plain writable
  * data properties (frozen sources stay loggable, accessors are read once); primitives pass through.
  * Circular references are short-circuited with a shallow copy via a `seen` list.
  */
@@ -71,6 +99,13 @@ export function recursiveCloneAndExecuteFunctions<T>(source: T, seen: (object | 
     return source.map((item) => recursiveCloneAndExecuteFunctions(item, seen)) as unknown as T;
   } else if (source instanceof Date) {
     return new Date(source.getTime()) as unknown as T;
+  } else if (source instanceof Map) {
+    return new Map(source) as unknown as T;
+  } else if (source instanceof Set) {
+    return new Set(source) as unknown as T;
+  } else if (source instanceof URL || source instanceof RegExp || ArrayBuffer.isView(source) || isRealError(source)) {
+    // Like a Map, these keep their content or their type in internal slots, which the copy made below would lack.
+    return source;
   } else if (isObject(source)) {
     return Object.getOwnPropertyNames(source).reduce(
       (o, prop) => {
@@ -98,15 +133,17 @@ export function recursiveCloneAndExecuteFunctions<T>(source: T, seen: (object | 
  * up to `deps.maxErrorCauseDepth` levels. Non-Error causes are normalized via {@link toError}, and a
  * `seen` set prevents infinite loops on self-referential cause chains.
  */
-export function toErrorObject(error: Error, deps: LogObjDeps, depth = 0, seen: Set<Error> = new Set()): IErrorObject {
+export function toErrorObject(error: Error, deps: ErrorDeps, depth = 0, seen: Set<Error> = new Set()): IErrorObject {
   seen.add(error);
 
-  const errorObject: IErrorObject = {
-    nativeError: error,
-    name: safeErrorString(error, "name", "Error"),
-    message: safeErrorString(error, "message", ""),
-    stack: deps.getErrorTrace(error),
-  };
+  const errorObject = setNativeError(
+    {
+      name: safeErrorString(error, "name", "Error"),
+      message: safeErrorString(error, "message", ""),
+      stack: deps.getErrorTrace(error),
+    },
+    error,
+  ) as IErrorObject;
 
   if (depth >= deps.maxErrorCauseDepth) {
     return errorObject;
@@ -114,7 +151,7 @@ export function toErrorObject(error: Error, deps: LogObjDeps, depth = 0, seen: S
 
   const causeValue = safeGetCause(error);
   if (causeValue != null) {
-    const normalizedCause = toError(causeValue);
+    const normalizedCause = toError(causeValue, deps.errorFields?.());
     if (!seen.has(normalizedCause)) {
       errorObject.cause = toErrorObject(normalizedCause, deps, depth + 1, seen);
     }
@@ -217,12 +254,12 @@ export function toLogObj<LogObj>(
       if (loneError && effectiveBindings != null) {
         // A lone Error spreads ITSELF as the record root; bindings merged there would end up inside
         // the rendered error payload. Carry them aside for the renderer to emit at the top level.
-        clonedLogObj = { ...(args[0] as object), ...clonedLogObj } as LogObj;
+        clonedLogObj = keepNativeError(args[0] as object, { ...(args[0] as object), ...clonedLogObj } as object) as LogObj;
         (clonedLogObj as Record<symbol, unknown>)[BOUND_FIELDS_HINT] = effectiveBindings;
       } else {
         clonedLogObj =
           typeof args[0] === "object" && args[0] != null
-            ? ({ ...effectiveBindings, ...args[0], ...clonedLogObj } as LogObj)
+            ? (keepNativeError(args[0] as object, { ...effectiveBindings, ...args[0], ...clonedLogObj }) as LogObj)
             : ({ ...effectiveBindings, 0: args[0], ...clonedLogObj } as LogObj);
       }
     } else {

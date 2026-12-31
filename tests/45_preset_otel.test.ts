@@ -684,7 +684,7 @@ describe("presets/otel toOtlpLogRecord error edges", () => {
 
   test("errorStackString appends a non-error cause as a 'Caused by:' fallback section", () => {
     // A serialized error whose cause is a plain (non-error) value: the cause chain closes with a
-    // Caused-by fallback rendered through stringifyFallbackSafe.
+    // Caused-by fallback rendered through stringifyInline.
     const settings = defaultSettings();
     const meta = { logLevelId: 5, logLevelName: "ERROR", date: new Date(1_700_000_000_000) } as unknown as IMeta;
     const errLike = makeErrorObject({
@@ -731,7 +731,7 @@ describe("presets/otel toOtlpLogRecord error edges", () => {
   });
 });
 
-describe("presets/otel stringifyFallbackSafe / errorStackString cause fallbacks", () => {
+describe("presets/otel errorStackString cause fallbacks", () => {
   function attr(list: OtlpKeyValue[] | undefined, key: string): OtlpKeyValue["value"] | undefined {
     return list?.find((entry) => entry.key === key)?.value;
   }
@@ -748,10 +748,11 @@ describe("presets/otel stringifyFallbackSafe / errorStackString cause fallbacks"
   test("a non-error cause whose JSON.stringify throws falls back through String()", () => {
     const settings = defaultSettings();
     const meta = { logLevelId: 5, logLevelName: "ERROR", date: new Date(1_700_000_000_000) } as unknown as IMeta;
-    // A cause object that is neither an error-like nor JSON-serializable (bigint + a hostile toString that
-    // still yields a string) exercises stringifyFallbackSafe's JSON.stringify->String() fallback.
+    // Neither an error-like nor JSON-serializable, but with a toString that still yields a string.
     const hostileCause = {
-      big: 10n, // JSON.stringify throws on bigint
+      toJSON() {
+        throw new Error("no json");
+      },
       toString() {
         return "hostile-cause-string";
       },
@@ -830,7 +831,7 @@ describe("presets/otel stacktrace frame rebuild + cause-chain rendering", () => 
   });
 });
 
-describe("presets/otel stringifyFallbackSafe deep fallbacks", () => {
+describe("presets/otel cause stringify fallbacks", () => {
   function attr(list: OtlpKeyValue[] | undefined, key: string): OtlpKeyValue["value"] | undefined {
     return list?.find((entry) => entry.key === key)?.value;
   }
@@ -849,10 +850,12 @@ describe("presets/otel stringifyFallbackSafe deep fallbacks", () => {
     const fnStacktrace = attr(toOtlpLogRecord(fnRecord, settings).attributes, "exception.stacktrace")?.stringValue ?? "";
     expect(fnStacktrace).toContain("Caused by: function namedCause");
 
-    // Tier 2 (deepest): JSON.stringify throws (bigint) AND String() throws (Symbol.toPrimitive throws)
+    // Tier 2 (deepest): JSON.stringify throws AND String() throws (Symbol.toPrimitive throws)
     // -> the inner catch returns "[unserializable]".
     const hostileCause = {
-      big: 10n, // JSON.stringify throws
+      toJSON() {
+        throw new Error("no json"); // JSON.stringify throws
+      },
       [Symbol.toPrimitive]() {
         throw new Error("no primitive"); // String() throws
       },
@@ -863,8 +866,8 @@ describe("presets/otel stringifyFallbackSafe deep fallbacks", () => {
     expect(hostileStacktrace).toContain("Caused by: [unserializable]");
   });
 
-  test("a compacted extra error with a NON-error cause renders the cause via stringifyFallbackSafe", () => {
-    // compactError's `looksLikeErrorObject(cause) ? ... : stringifyFallbackSafe(cause)` -> the plain-cause arm.
+  test("a compacted extra error with a NON-error cause renders the cause via stringifyInline", () => {
+    // compactError's `looksLikeErrorObject(cause) ? ... : stringifyInline(cause)` -> the plain-cause arm.
     const settings = defaultSettings();
     const meta = { logLevelId: 5, logLevelName: "ERROR", date: new Date(1_700_000_000_000) } as unknown as IMeta;
     const primary = makeErrorObject({ name: "Primary", message: "primary" });

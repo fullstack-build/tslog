@@ -2,10 +2,10 @@ import { createNodeEnvironment } from "../src/env/environment.node.js";
 import { createUniversalEnvironment } from "../src/env/environment.universal.js";
 import { parseBrowserStackLine } from "../src/env/shared.js";
 import type { IMeta, ISettings, IStackFrame } from "../src/interfaces.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 // Shared global stubbing harness. navigator is a getter-only property in Node,
 // so it must be set via vi.stubGlobal rather than direct assignment.
-const globalAny = globalThis as Record<string, unknown>;
 let saved: Record<string, unknown>;
 
 beforeEach(() => {
@@ -233,7 +233,7 @@ describe("detectRuntimeInfo / getEnvironmentHostname fallbacks", () => {
     return env.getMeta(3, "INFO", 0, true) as IMeta;
   }
 
-  test("process present without versions.node/version reports node runtime with unknown version", () => {
+  test.skipIf(isBun)("process present without versions.node/version reports node runtime with unknown version", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -248,7 +248,7 @@ describe("detectRuntimeInfo / getEnvironmentHostname fallbacks", () => {
     expect(meta.hostname).toBe("unknown");
   });
 
-  test("getEnvironmentHostname falls back to location.hostname for node runtime", () => {
+  test.skipIf(isBun)("getEnvironmentHostname falls back to location.hostname for node runtime", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -262,7 +262,7 @@ describe("detectRuntimeInfo / getEnvironmentHostname fallbacks", () => {
     expect(meta.hostname).toBe("edge-host");
   });
 
-  test("getEnvironmentHostname swallows a throwing Deno.hostname() and falls back to location.hostname", () => {
+  test.skipIf(isBun)("getEnvironmentHostname swallows a throwing Deno.hostname() and falls back to location.hostname", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Bun;

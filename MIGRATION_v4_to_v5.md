@@ -1,23 +1,18 @@
 # Migrating from tslog v4 to v5
 
 > [!IMPORTANT]
-> **4.11.0 is the safe staying point. Stay on it until you are ready to follow this guide — do not pressure-upgrade.**
+> **Use v5. The 4.x line gets security fixes only, until 2027-12-31**, and no new features.
 >
-> Most of the v5 performance wins and the GitHub-issue fixes were back-ported into **tslog 4.11.0**: the
-> faster lazy stack capture, the transport isolation hardening, the masking `$`-escape and numeric-key
-> fixes, and the new 4.11.0 settings all ship there with **zero breaking changes**. If you are on the 4.x
-> line today, `npm install tslog@4.11.0` gets you those wins for free and keeps your existing settings,
-> CJS `require`, Node 16+, and JSON shape exactly as they are.
->
-> v5 is a deliberate, breaking redesign (ESM-only, grouped settings, a new default JSON shape, middleware
-> instead of `overwrite.*`). Upgrade to v5 when you actually want the new capabilities below — not because
-> a number changed. There is no deprecation pressure: 4.11.0 is a fine place to live for a long time.
+> v5 is a breaking redesign (ESM-only, grouped settings, a new default JSON shape, middleware instead of
+> `overwrite.*`), and this guide covers every change. If you can't move yet, because you need Node older
+> than 22 for example, `npm install tslog@4` gets you the latest 4.x release as a stopgap. Plan the move
+> before that date.
 
 ---
 
 ## What's new in v5 / why upgrade
 
-You should upgrade to v5 when you want one or more of these. None of them exist on the 4.x line.
+None of these exist on the 4.x line.
 
 - **Environment-aware colorization.** `new Logger()` and the ready-made `log` stay **pretty everywhere**
   (as in v4), but the coloring now adapts to the environment: colored on an interactive TTY and uncolored
@@ -73,7 +68,7 @@ You should upgrade to v5 when you want one or more of these. None of them exist 
 
 | | v4 | v5 |
 |---|---|---|
-| Module system | ESM **and** CJS (`require` worked) | **ESM-only** — no CJS, no `require` |
+| Module system | ESM **and** CJS (`require` worked) | **ESM-only**; `require` needs Node 22.12+ |
 | Node.js | 16+ | **22+** (20+ up to 5.1) |
 | TS target | es2020 | **es2022** |
 | Runtime deps | none | none |
@@ -82,19 +77,20 @@ You should upgrade to v5 when you want one or more of these. None of them exist 
 npm install tslog@5
 ```
 
-v5 publishes **ESM only** with conditional exports. There is no `dist/cjs` and no `require("tslog")`.
+v5 publishes **ESM only** with conditional exports. There is no `dist/cjs`. CommonJS code can
+still `require("tslog")` on Node 22.12 or newer, which can load ES modules.
 
 ```js
-// v4 (CommonJS) — NO LONGER SUPPORTED in v5
+// v4 (CommonJS); with v5 this needs Node 22.12 or newer
 const { Logger } = require("tslog");
 
 // v5 — ESM import
 import { Logger } from "tslog";
 ```
 
-If you cannot move your app to ESM yet, **stay on 4.11.0**. The interop options for an ESM-only dependency
-from a CJS file are a dynamic `import()` (`const { Logger } = await import("tslog")`) or a bundler —
-neither is required if you remain on 4.x.
+If you cannot move your app to ESM yet, you have three options: `require("tslog")` on Node 22.12 or newer
+(22.12 itself prints an experimental warning), a dynamic `import()`
+(`const { Logger } = await import("tslog")`), or a bundler.
 
 Set your `tsconfig.json` to es2022 and a NodeNext module resolution, and write relative imports with `.js`
 extensions if you author ESM TypeScript.
@@ -103,7 +99,8 @@ extensions if you author ESM TypeScript.
 
 ## 1. ESM-only
 
-**Breaking:** v5 ships no CommonJS build. `require("tslog")` throws.
+**Breaking:** v5 ships no CommonJS build. `require("tslog")` works on Node 22.12 or newer and throws on
+older versions.
 
 ```js
 // BEFORE (v4, CJS)
@@ -133,7 +130,8 @@ organized into the `pretty`, `json`, `mask`, `stack`, and `meta` groups, with a 
 tslog detects carried-over v4 keys (and typo'd/unknown keys) at construction: in development it warns with
 the exact new location (e.g. `"maskValuesOfKeys" was removed in v5 — use mask.keys`), and with
 `strictConfig: true` it throws a typed `TslogConfigError` (`V4_FLAT_KEY` / `UNKNOWN_SETTING`) so a stale
-config can never ship silently.
+config can never ship silently. A masking key without effect also warns in production, once per process,
+because it leaves secrets in plain text.
 
 ```ts
 // BEFORE (v4) — flat keys
@@ -202,6 +200,7 @@ const log = new Logger({
 | `stackDepthLevel` *(constructor arg)* | **renamed → `callerFrame`** (constructor arg); see §7 |
 | *(new)* | `stack.capture` — `"off" \| "lazy" \| "auto" \| "full"` |
 | `internalFramePatterns` *(4.11)* | `stack.internalFramePatterns` |
+| *(new)* | `errors.fields`: which own properties of an error are printed |
 | *(new)* | `json.messageKey` / `levelKey` / `levelIdKey` / `timeKey` / `errorKey` |
 | *(new)* | `json.numericLevel` / `json.stableKeyOrder` |
 | *(new)* | `json.time` — `"iso"` / `"epoch"` / `false` / `fn` (top-level timestamp shape; `_logMeta.date` stays UTC ISO) |
@@ -539,7 +538,7 @@ Or skip manual key-mapping entirely and use the pino preset, which emits pino-co
 
 ```ts
 import { pinoTransport } from "tslog/presets/pino";
-const log = new Logger({ type: "hidden" });
+const log = new Logger({ type: "hidden", stack: { capture: "off" } }); // pino's shape has no code position
 log.attachTransport(pinoTransport((line) => process.stdout.write(`${line}\n`)));
 ```
 
@@ -548,7 +547,7 @@ log.attachTransport(pinoTransport((line) => process.stdout.write(`${line}\n`)));
 ## 7b. JSON output on Node bypasses `console.log`
 
 v4 printed every JSON line via `console.log`. v5's Node entry writes `type: "json"` lines through a
-buffered stdout sink (batched `process.stdout.write`, drained by `flush()`/`await using`/exit hooks). If you intercepted logs by patching `console.log` — e.g. in tests — spy on
+buffered stdout sink (batched `process.stdout.write`, drained by `flush()`/`await using`; `process.exit()` can cut off the end on a slow pipe). If you intercepted logs by patching `console.log` — e.g. in tests — spy on
 `process.stdout.write` instead, or use `type: "hidden"` and attach a transport (the supported way to
 own the output). Browser, Deno, Bun, and worker builds still print via `console.log`.
 
@@ -715,7 +714,7 @@ silently degrading. Develop against `tslog`, ship `tslog/slim`.
 ## Migration checklist
 
 - [ ] Move the app (or the file importing tslog) to **ESM**; bump Node to **22+** (20+ for tslog 5.0–5.1), TS target to **es2022**.
-- [ ] Replace `require("tslog")` with `import`.
+- [ ] Replace `require("tslog")` with `import`, or run Node 22.12+ and keep it.
 - [ ] Translate every flat setting key to its **grouped path** (table in §2).
 - [ ] Replace `hideLogPositionForProduction` with `stack.capture: "off"` (or drop it for `type: "json"`).
 - [ ] Replace every `overwrite.*` hook with `logger.use(...)` middleware and/or a custom `Transport`/`format` (§4).
@@ -730,6 +729,5 @@ silently degrading. Develop against `tslog`, ship `tslog/slim`.
 
 ---
 
-If any of this is more churn than you have appetite for right now, that is fine — **stay on tslog 4.11.0**,
-which already has the performance and bug-fix wins, and migrate to v5 when the new capabilities are worth
-it to you.
+If you can't do all of this now, `npm install tslog@4` keeps you on the latest 4.x release as a stopgap. It
+gets security fixes only, until 2027-12-31.

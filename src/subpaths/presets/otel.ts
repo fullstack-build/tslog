@@ -1,5 +1,8 @@
-import { getSpreadShapeHint } from "../../core/logObj.js";
-import type { IErrorObject, ILogObjMeta, IMeta, ISettings, LogFormatter, LogMiddleware } from "../../interfaces.js";
+import { getSpreadShapeHint, serializeNestedError } from "../../core/logObj.js";
+import type { IErrorObject, ILogObjMeta, IMeta, ISettings, LogFormatter, LogMiddleware, TErrorFields } from "../../interfaces.js";
+import { containedErrors, errorFields, isErrorObject, keepNativeError, printableError } from "../../internal/errorFields.js";
+import { isRealError } from "../../internal/errorUtils.js";
+import { jsonStringifySafe, stringifyInline } from "../../internal/jsonStringifySafe.js";
 
 /**
  * `presets/otel.ts` → `tslog/otel`
@@ -200,12 +203,6 @@ function toEpochNanos(date: Date | number | undefined): bigint {
   return BigInt(ms) * NANOS_PER_MILLI;
 }
 
-/** Serialized-error check usable before `looksLikeErrorObject` is defined (hoisted fn, same shape rule). */
-function isPlainErrorLike(value: object): boolean {
-  const candidate = value as Record<string, unknown>;
-  return candidate.nativeError instanceof Error && typeof candidate.name === "string" && Array.isArray(candidate.stack);
-}
-
 /**
  * Split a finished tslog record into the OTel `Body` (the message) and `Attributes` (the user fields),
  * mirroring the conventions of `render/json.ts` so the OTel preset and the JSON renderer agree on what
@@ -229,6 +226,8 @@ function splitBodyAndAttributes<LogObj>(record: LogObj & ILogObjMeta, settings: 
     }
     attributes[key] = (record as Record<string, unknown>)[key];
   }
+  // A lone logged error is spread across the record: keep it recognizable by its hidden native error.
+  keepNativeError(record, attributes);
 
   // The two field-spreading call shapes — pino object-first (`log.info({fields}, "msg")`) and
   // message-first (`log.info("msg", {fields})`) — are recognized via the SPREAD_SHAPE_HINT that
@@ -241,7 +240,7 @@ function splitBodyAndAttributes<LogObj>(record: LogObj & ILogObjMeta, settings: 
       const fieldsKey = spreadShape === "object-first" ? "0" : "1";
       const bodyKey = spreadShape === "object-first" ? "1" : "0";
       const fields = attributes[fieldsKey];
-      if (typeof fields === "object" && fields !== null && !Array.isArray(fields) && !isPlainErrorLike(fields)) {
+      if (typeof fields === "object" && fields !== null && !Array.isArray(fields) && !isErrorObject(fields)) {
         const body = attributes[bodyKey];
         delete attributes["0"];
         delete attributes["1"];
@@ -283,7 +282,10 @@ function splitBodyAndAttributes<LogObj>(record: LogObj & ILogObjMeta, settings: 
  */
 export function toOtelRecord<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<LogObj>, options: OtelFormatOptions = {}): OtelLogRecord {
   const meta = record[settings.meta.property] as unknown as IMeta | undefined;
-  const { body, attributes } = splitBodyAndAttributes(record, settings);
+  const split = splitBodyAndAttributes(record, settings);
+  const body = split.body;
+  // A lone logged error IS the attributes, so the fields `errors.fields` allows go next to its name and stack.
+  const attributes = isErrorObject(split.attributes) ? printableError(split.attributes, settings.errors?.fields) : split.attributes;
 
   // Resource identity outranks a colliding per-record field (it describes the EMITTER, not the event).
   const mergedAttributes: Record<string, unknown> = options.resource != null ? { ...attributes, ...options.resource } : attributes;
@@ -327,12 +329,13 @@ export function toOtelRecord<LogObj>(record: LogObj & ILogObjMeta, settings: ISe
 
 /**
  * JSON-stringify an {@link OtelLogRecord}, rendering the 64-bit `bigint` nanosecond timestamps as
- * strings and dropping `undefined` Body/values. NOTE: the RECORD is the data-model prose shape, not
+ * strings, dropping `undefined` Body/values and writing nested errors with their text, `cause` and the own
+ * properties `fields` allows (the `errors.fields` setting). NOTE: the RECORD is the data-model prose shape, not
  * OTLP/JSON — only the bigint-as-string encoding matches OTLP's int64 rule. For collector-ingestible
  * output use {@link stringifyOtlpRequest} / {@link otlpFormat} instead.
  */
-export function stringifyOtelRecord(record: OtelLogRecord): string {
-  return JSON.stringify(record, (_key, value) => (typeof value === "bigint" ? value.toString() : value));
+export function stringifyOtelRecord(record: OtelLogRecord, fields: TErrorFields = "primitive"): string {
+  return jsonStringifySafe(record, (error) => (isRealError(error) ? compactError(serializeNestedError(error), fields) : printableError(error, fields)), false);
 }
 
 /**
@@ -344,7 +347,7 @@ export function stringifyOtelRecord(record: OtelLogRecord): string {
  * logger.attachTransport({ format: otelFormat({ getSpanContext }), write: (_r, line) => sink(line) });
  */
 export function otelFormat<LogObj>(options: OtelFormatOptions = {}): LogFormatter<LogObj> {
-  return (record, settings) => stringifyOtelRecord(toOtelRecord(record, settings, options));
+  return (record, settings) => stringifyOtelRecord(toOtelRecord(record, settings, options), settings.errors?.fields);
 }
 
 /**
@@ -475,7 +478,7 @@ function safeStringProp(obj: object, key: string): string | undefined {
  * circular structures, bigints, and non-JSON types all degrade to honest string forms rather than
  * throwing out of the log call.
  */
-export function toOtlpAnyValue(value: unknown, ancestors: WeakSet<object> = new WeakSet()): OtlpAnyValue {
+export function toOtlpAnyValue(value: unknown, ancestors: WeakSet<object> = new WeakSet(), fields: TErrorFields = "primitive"): OtlpAnyValue {
   switch (typeof value) {
     case "string":
       return { stringValue: value };
@@ -512,18 +515,13 @@ export function toOtlpAnyValue(value: unknown, ancestors: WeakSet<object> = new 
   ancestors.add(obj);
   try {
     if (Array.isArray(obj)) {
-      return { arrayValue: { values: obj.map((item) => toOtlpAnyValue(item, ancestors)) } };
+      return { arrayValue: { values: obj.map((item) => toOtlpAnyValue(item, ancestors, fields)) } };
     }
-    if (obj instanceof Error) {
-      const values: OtlpKeyValue[] = [
-        { key: "name", value: { stringValue: safeStringProp(obj, "name") ?? "Error" } },
-        { key: "message", value: { stringValue: safeStringProp(obj, "message") ?? "" } },
-      ];
-      const stack = safeStringProp(obj, "stack");
-      if (stack !== undefined) {
-        values.push({ key: "stack", value: { stringValue: stack } });
-      }
-      return { kvlistValue: { values } };
+    if (isRealError(obj)) {
+      return toOtlpAnyValue(compactError(serializeNestedError(obj), fields), ancestors, fields);
+    }
+    if (isErrorObject(obj)) {
+      return toOtlpAnyValue(compactError(obj, fields), ancestors, fields);
     }
     let keys: string[];
     try {
@@ -539,7 +537,7 @@ export function toOtlpAnyValue(value: unknown, ancestors: WeakSet<object> = new 
       } catch {
         continue; // a throwing getter skips that entry, keeps the rest
       }
-      values.push({ key, value: toOtlpAnyValue(item, ancestors) });
+      values.push({ key, value: toOtlpAnyValue(item, ancestors, fields) });
     }
     return { kvlistValue: { values } };
   } finally {
@@ -556,18 +554,9 @@ function toOtlpAttributes(bag: Record<string, unknown>): OtlpKeyValue[] {
   return out;
 }
 
-/** The serialized-IErrorObject shape check, duplicated from render/json (no cross-import: subpaths stay leaf-only). */
-function looksLikeErrorObject(value: unknown): value is IErrorObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return candidate.nativeError instanceof Error && typeof candidate.name === "string" && Array.isArray(candidate.stack);
-}
-
 /**
  * Best-effort raw stack STRING for one error, preferring the native `Error#stack`. Every caller gates
- * on {@link looksLikeErrorObject} / {@link isPlainErrorLike} first, so `nativeError` is always a real
+ * on {@link isErrorObject} first, so `nativeError` is always a real
  * `Error` here (a JSON/worker round-tripped error object never passes those checks).
  */
 function ownStackString(error: IErrorObject): string | undefined {
@@ -588,19 +577,23 @@ function ownStackString(error: IErrorObject): string | undefined {
 
 /**
  * The `exception.stacktrace` string: the error's own stack followed by Java-style `Caused by:`
- * sections for the serialized `cause` chain, so the chain survives into OTel (backends show it the
+ * sections for the serialized `cause` chain (and `Contains:` sections for the `errors` of an AggregateError), so the chain survives into OTel (backends show it the
  * way they show JVM traces). Depth-capped as defense-in-depth against hand-built structures.
  */
-function errorStackString(error: IErrorObject): string | undefined {
+function errorStackString(error: IErrorObject, fields: TErrorFields | undefined): string | undefined {
   const sections: string[] = [];
   const own = ownStackString(error);
   if (own !== undefined) {
     sections.push(own);
   }
+  for (const item of containedErrors(errorFields(error.nativeError, fields).errors)) {
+    const stack = isRealError(item) ? ownStackString(serializeNestedError(item)) : undefined;
+    sections.push(`Contains: ${stack ?? stringifyInline(item, fields)}`);
+  }
   let cause = error.cause;
   for (let depth = 0; cause != null && depth < 8; depth++) {
-    if (!looksLikeErrorObject(cause)) {
-      sections.push(`Caused by: ${stringifyFallbackSafe(cause)}`);
+    if (!isErrorObject(cause)) {
+      sections.push(`Caused by: ${stringifyInline(cause, fields)}`);
       break;
     }
     const header = `Caused by: ${cause.name}${cause.message ? `: ${cause.message}` : ""}`;
@@ -611,30 +604,17 @@ function errorStackString(error: IErrorObject): string | undefined {
   return sections.length > 0 ? sections.join("\n") : undefined;
 }
 
-/** Total stringify for an unknown cause value (hostile toString tolerated). */
-function stringifyFallbackSafe(value: unknown): string {
-  try {
-    return typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-  } catch {
-    try {
-      return String(value);
-    } catch {
-      return "[unserializable]";
-    }
-  }
-}
-
 /** Compact JSON-safe form for errors beyond the first (no native handle, string stack, cause kept). */
-function compactError(error: IErrorObject, depth = 0): Record<string, unknown> {
+function compactError(error: IErrorObject, fields: TErrorFields | undefined, depth = 0): Record<string, unknown> {
   const out: Record<string, unknown> = { name: error.name, message: error.message };
   const stack = ownStackString(error);
   if (stack !== undefined) {
     out.stack = stack;
   }
   if (error.cause != null && depth < 8) {
-    out.cause = looksLikeErrorObject(error.cause) ? compactError(error.cause, depth + 1) : stringifyFallbackSafe(error.cause);
+    out.cause = isErrorObject(error.cause) ? compactError(error.cause, fields, depth + 1) : stringifyInline(error.cause, fields);
   }
-  return out;
+  return { ...out, ...errorFields(error.nativeError, fields), ...out };
 }
 
 /**
@@ -652,6 +632,7 @@ function compactError(error: IErrorObject, depth = 0): Record<string, unknown> {
 export function toOtlpLogRecord<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<LogObj>, options: OtlpFormatOptions = {}): OtlpLogRecord {
   const meta = record[settings.meta.property] as unknown as IMeta | undefined;
   const { body, attributes } = splitBodyAndAttributes(record, settings);
+  const fields = settings.errors?.fields;
 
   const out: OtlpLogRecord = {
     timeUnixNano: toEpochNanos(meta?.date).toString(),
@@ -662,7 +643,7 @@ export function toOtlpLogRecord<LogObj>(record: LogObj & ILogObjMeta, settings: 
     out.observedTimeUnixNano = out.timeUnixNano;
   }
   if (body !== undefined) {
-    out.body = toOtlpAnyValue(body);
+    out.body = toOtlpAnyValue(body, undefined, fields);
   }
 
   // OTLP requires UNIQUE attribute keys; reserved keys (logger.name, exception.*) are pushed first
@@ -694,13 +675,13 @@ export function toOtlpLogRecord<LogObj>(record: LogObj & ILogObjMeta, settings: 
     exceptionMapped = true;
     pushAttribute("exception.type", { stringValue: error.name });
     pushAttribute("exception.message", { stringValue: error.message });
-    const stack = errorStackString(error);
+    const stack = errorStackString(error, fields);
     if (stack !== undefined) {
       pushAttribute("exception.stacktrace", { stringValue: stack });
     }
   };
 
-  const recordIsSpreadError = looksLikeErrorObject(attributes);
+  const recordIsSpreadError = isErrorObject(attributes);
   if (recordIsSpreadError) {
     // A lone logged error is spread across the record; its `message` key doubles as the messageKey,
     // so splitBodyAndAttributes promoted it to Body — put it back for the exception.* mapping.
@@ -708,7 +689,7 @@ export function toOtlpLogRecord<LogObj>(record: LogObj & ILogObjMeta, settings: 
     /* v8 ignore next -- toErrorObject always emits a string message (possibly promoted to Body, in which case body IS that string); the "" arm guards hand-built direct inputs */
     const promotedBody = typeof body === "string" ? body : "";
     const messageText = typeof spreadError.message === "string" ? spreadError.message : promotedBody;
-    mapError({ ...spreadError, message: messageText });
+    mapError(keepNativeError(spreadError, { ...spreadError, message: messageText }));
   }
   for (const key of Object.keys(attributes)) {
     // The spread error's own members are fully represented by the exception.* attributes.
@@ -716,22 +697,29 @@ export function toOtlpLogRecord<LogObj>(record: LogObj & ILogObjMeta, settings: 
       continue;
     }
     const value = attributes[key];
-    if (looksLikeErrorObject(value)) {
+    if (isErrorObject(value)) {
       mapError(value);
       continue;
     }
-    if (Array.isArray(value) && value.length > 0 && value.every((item) => looksLikeErrorObject(item))) {
+    if (Array.isArray(value) && value.length > 0 && value.every((item) => isErrorObject(item))) {
       for (const item of value) {
         mapError(item as IErrorObject);
       }
       continue;
     }
-    pushAttribute(key, toOtlpAnyValue(value));
+    pushAttribute(key, toOtlpAnyValue(value, undefined, fields));
   }
   if (extraErrors.length > 0) {
     // Compact form (no native handle, string stack, cause chain kept) — the first error owns the
     // semconv slots.
-    pushAttribute(settings.json.errorKey, toOtlpAnyValue(extraErrors.map((error) => compactError(error))));
+    pushAttribute(
+      settings.json.errorKey,
+      toOtlpAnyValue(
+        extraErrors.map((error) => compactError(error, fields)),
+        undefined,
+        fields,
+      ),
+    );
   }
   if (attributeList.length > 0) {
     out.attributes = attributeList;

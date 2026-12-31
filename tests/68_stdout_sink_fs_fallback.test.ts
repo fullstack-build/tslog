@@ -3,8 +3,6 @@
 // mock it here, in a DEDICATED file (fresh module registry), BEFORE importing the sink, so drainSync
 // takes the "fsWriteSync == null → stream fallback" path instead of the fs.writeSync loop.
 
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 // A require whose "node:fs" has no writeSync function → the sink resolves fsWriteSync to null.
 vi.mock("node:module", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:module")>();
@@ -14,7 +12,7 @@ vi.mock("node:module", async (importOriginal) => {
   };
 });
 
-describe.runIf(isNode)("stdoutSink: drainSync stream fallback when fs.writeSync is unavailable", () => {
+describe("stdoutSink: drainSync stream fallback when fs.writeSync is unavailable", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetModules();

@@ -2,12 +2,14 @@ import { readFile } from "fs/promises";
 import { existsSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import ts from "typescript-6"; // the typescript 7 package has no JS API
 
-// Drift check for the AI-facing docs (llms.txt, RECIPES.md) against the real
-// source. These two files are hand-curated and not derivable from each other,
-// so this asserts cross-file invariants instead of generating one from the
-// other: every setting/symbol they name must exist in the source, their masking
-// examples must not conflict, and their relative links must resolve.
+// Drift check for the AI-facing docs (llms.txt, RECIPES.md) and the README against
+// the real source. These files are hand-curated and not derivable from each other,
+// so this asserts cross-file invariants instead of generating one from the other:
+// settings examples may only use keys the logger accepts, no v4 setting may appear
+// in the AI-facing docs, their masking examples must not conflict, and relative
+// links must resolve.
 //
 // Deterministic and fast — wired into the pre-commit hook (npm run check) and CI.
 // Run manually with `npm run check-doc-sync`. Exits non-zero on drift.
@@ -21,49 +23,123 @@ const fail = (msg) => errors.push(msg);
 
 const read = async (rel) => readFile(path.join(rootDir, rel), "utf8");
 
-// Settings that are documented but intentionally not declared as bare keys in
-// ISettingsParam (nested under `overwrite`, or accessed via dotted paths in
-// prose). Listing them here keeps the existence check honest without forcing a
-// brittle parse of nested option types.
-const SETTINGS_ALLOWLIST = new Set([
-  "includeDefaultMetaInAddMeta", // overwrite.includeDefaultMetaInAddMeta
-  "addMeta", // overwrite.addMeta
-]);
+/** Read the settings the logger accepts from src/core/settings.ts, so this script has no list of its own to go stale. */
+const readKnownSettings = (source) => {
+  const values = new Map();
+  for (const statement of ts.createSourceFile("settings.ts", source, ts.ScriptTarget.Latest, true).statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const { name, initializer } of statement.declarationList.declarations) values.set(name.getText(), initializer);
+    }
+  }
+  // `new Set(["a", "b"])` → Set
+  const toSet = (node) => new Set(node?.arguments?.[0]?.elements?.map((element) => element.text) ?? []);
+  const properties = (name) => values.get(name)?.properties ?? [];
+  const topLevel = toSet(values.get("KNOWN_TOP_LEVEL_KEYS"));
+  const groups = new Map(properties("KNOWN_GROUP_KEYS").map((p) => [p.name.text, toSet(p.initializer)]));
+  const v4Keys = properties("V4_KEY_MIGRATIONS").map((p) => p.name.text);
+  if (!topLevel.has("mask") || !groups.get("mask")?.has("keys") || !v4Keys.includes("maskValuesOfKeys")) {
+    throw new Error("could not read the known settings from src/core/settings.ts; update this script");
+  }
+  return { topLevel, groups, v4Keys };
+};
 
-// `Settings`-style identifiers we extract from the docs and expect to find as
-// keys in src/interfaces.ts. Anything matching `key:` or `\`key\`` in the "Key
-// settings" contexts. We keep this list explicit rather than scraping every
-// backticked token (which would pull in method names, values, etc.).
-const DOC_SETTING_NAMES = [
-  "type",
-  "minLevel",
-  "name",
-  "maskValuesOfKeys",
-  "maskValuesRegEx",
-  "prettyLogLevelMethod",
-  "internalFramePatterns",
-  "hideLogPositionForProduction",
-  "includeDefaultMetaInAddMeta",
-  "addMeta",
-];
+/** Fenced code blocks and inline code spans of a Markdown file, with the line each one starts on. */
+const codeSnippets = (text) => {
+  const snippets = [];
+  const lineAt = (index) => text.slice(0, index).split("\n").length;
+  const withoutFences = text.replace(/^```([^\n]*)\n([\s\S]*?)^```/gm, (block, language, code, index) => {
+    if (/^(ts|js|typescript|javascript|tsx|jsx)\b/.test(language)) snippets.push({ code, line: lineAt(index) + 1 });
+    return block.replace(/[^\n]/g, " ");
+  });
+  for (const match of withoutFences.matchAll(/`([^`\n]+)`/g)) snippets.push({ code: match[1], line: lineAt(match.index), inline: true });
+  return snippets;
+};
+
+const nameOf = (node) => (node != null && (ts.isIdentifier(node) || ts.isStringLiteral(node)) ? node.text : undefined);
+
+/**
+ * Every tslog settings object in the docs: the argument of `new Logger(...)`, `createLogger(...)`,
+ * `defineConfig(...)`, `Logger.fromEnv(...)`, `createTestLogger(...)`, `child(...)` and `getSubLogger(...)`,
+ * plus an inline snippet that is just one group, such as `mask: { keys }`. Other objects are not settings,
+ * whatever their fields are called.
+ */
+const findSettings = (text, groupNames) => {
+  const found = [];
+  for (const { code, line, inline } of codeSnippets(text)) {
+    const isGroup = inline && new RegExp(`^(${groupNames.join("|")}):\\s*\\{`).test(code);
+    const file = ts.createSourceFile("snippet.ts", isGroup ? `({${code}})` : code, ts.ScriptTarget.Latest, true);
+    const add = (object, complete) => {
+      const at = line + file.getLineAndCharacterOfPosition(object.getStart()).line;
+      found.push({ object, line: at, complete });
+    };
+    const visit = (node) => {
+      if (isGroup && ts.isObjectLiteralExpression(node)) {
+        add(node, true);
+        return;
+      }
+      if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
+        const callee = node.expression;
+        const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+        const argument = node.arguments?.[0];
+        if (argument != null && ts.isObjectLiteralExpression(argument)) {
+          const constructs = ["Logger", "createLogger", "defineConfig", "createTestLogger"].includes(nameOf(callee)) || method === "fromEnv";
+          // `child` exists in other loggers too, where it takes fields, so only its groups are checked.
+          if (constructs || method === "child" || method === "getSubLogger") add(argument, constructs);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  return found;
+};
 
 const main = async () => {
   const interfaces = await read("src/interfaces.ts");
   const index = await read("src/index.ts");
   const llms = await read("llms.txt");
   const recipes = await read("RECIPES.md");
+  const readme = await read("README.md");
 
-  // 1. Every setting named in the docs must exist in the source interfaces
-  //    (or be an allow-listed nested/dotted option).
-  for (const name of DOC_SETTING_NAMES) {
-    const inDocs = llms.includes(name) || recipes.includes(name);
-    if (!inDocs) continue; // not referenced; nothing to verify
-    const declared = new RegExp(`\\b${name}\\??:`).test(interfaces) || SETTINGS_ALLOWLIST.has(name);
-    if (!declared) {
-      fail(
-        `Setting "${name}" is documented (llms.txt/RECIPES.md) but not found in src/interfaces.ts. ` +
-          `Either it was renamed/removed (update the docs) or add it to SETTINGS_ALLOWLIST in this script if it is a nested option.`
-      );
+  const { topLevel, groups, v4Keys } = readKnownSettings(await read("src/core/settings.ts"));
+  const groupNames = [...groups.keys()];
+  const settings = {};
+
+  // 1a. A settings example may only use keys the logger accepts. A wrong key is ignored at runtime, which
+  //     for a mask example means that code copied from the docs logs the secret.
+  for (const [file, text] of Object.entries({ "llms.txt": llms, "RECIPES.md": recipes, "README.md": readme })) {
+    settings[file] = findSettings(text, groupNames);
+    if (settings[file].length === 0) fail(`${file} has no settings example (or this script can no longer find them).`);
+    for (const { object, line, complete } of settings[file]) {
+      for (const property of object.properties) {
+        const key = nameOf(property.name);
+        if (key == null) continue; // spread or computed
+        const knownKeys = groups.get(key);
+        if (complete && !topLevel.has(key)) {
+          fail(`${file}:${line} uses "${key}", which is not a setting. Known settings: ${[...topLevel].join(", ")}.`);
+        } else if (knownKeys != null && property.initializer != null && ts.isObjectLiteralExpression(property.initializer)) {
+          for (const inner of property.initializer.properties) {
+            const innerKey = nameOf(inner.name);
+            if (innerKey != null && !knownKeys.has(innerKey)) {
+              fail(`${file}:${line} uses "${key}.${innerKey}", which is not a setting. Known keys: ${[...knownKeys].join(", ")}.`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 1b. The AI-facing docs describe v5 only. A v4 name in them ends up in generated code. The README and the
+  //     migration guide may name v4 settings to explain the upgrade.
+  for (const [file, text] of Object.entries({ "llms.txt": llms, "RECIPES.md": recipes })) {
+    for (const key of v4Keys) {
+      // `internalFramePatterns` kept its name inside the `stack` group.
+      const isGroupKey = [...groups.values()].some((keys) => keys.has(key));
+      // `overwrite` is an ordinary word too, so only its use as a setting counts.
+      const usage = key === "overwrite" ? /\boverwrite(:\s*\{|\.\w)/ : new RegExp(`\\b${key}\\b`);
+      if (!isGroupKey && usage.test(text)) {
+        fail(`${file} mentions the v4 setting "${key}". Use its v5 replacement (see MIGRATION_v4_to_v5.md).`);
+      }
     }
   }
 
@@ -82,29 +158,26 @@ const main = async () => {
     }
   }
 
-  // 3. Masking key-list examples must not conflict between the two docs.
-  //    We extract the first maskValuesOfKeys array literal from each file and
-  //    require that they share at least one key and contain no contradictory
-  //    guidance. (They are documented as non-conflicting supersets.)
-  const extractMaskKeys = (text) => {
-    const m = text.match(/maskValuesOfKeys:\s*\[([^\]]*)\]/);
-    if (!m) return null;
-    return m[1]
-      .split(",")
-      .map((s) => s.trim().replace(/^["']|["']$/g, ""))
-      .filter(Boolean);
-  };
-  const llmsKeys = extractMaskKeys(llms);
-  const recipeKeys = extractMaskKeys(recipes);
-  if (llmsKeys && recipeKeys) {
-    const overlap = llmsKeys.filter((k) => recipeKeys.includes(k));
-    if (overlap.length === 0) {
-      fail(
-        `maskValuesOfKeys examples in llms.txt and RECIPES.md share no keys ` +
-          `(llms.txt: [${llmsKeys.join(", ")}] vs RECIPES.md: [${recipeKeys.join(", ")}]). ` +
-          `Keep the examples consistent so generated code is uniform.`
-      );
+  // 3. Masking key-list examples must not conflict between the two docs: the first `mask: { keys: [...] }`
+  //    of each file has to share at least one key, so generated code is uniform.
+  const extractMaskKeys = (file) => {
+    const property = (object, name) => object.properties.find((p) => nameOf(p.name) === name)?.initializer;
+    for (const { object } of settings[file]) {
+      const mask = property(object, "mask");
+      const keys = mask != null && ts.isObjectLiteralExpression(mask) ? property(mask, "keys") : undefined;
+      if (keys != null && ts.isArrayLiteralExpression(keys)) return keys.elements.map((element) => element.text);
     }
+    fail(`${file} has no \`mask: { keys: [...] }\` example (or this script can no longer find it).`);
+    return [];
+  };
+  const llmsKeys = extractMaskKeys("llms.txt");
+  const recipeKeys = extractMaskKeys("RECIPES.md");
+  if (llmsKeys.length > 0 && recipeKeys.length > 0 && !llmsKeys.some((key) => recipeKeys.includes(key))) {
+    fail(
+      `mask.keys examples in llms.txt and RECIPES.md share no keys ` +
+        `(llms.txt: [${llmsKeys.join(", ")}] vs RECIPES.md: [${recipeKeys.join(", ")}]). ` +
+        `Keep the examples consistent so generated code is uniform.`
+    );
   }
 
   // 4. Relative links in llms.txt must resolve on disk. Covers both markdown
@@ -123,12 +196,12 @@ const main = async () => {
   if (errors.length > 0) {
     console.error(`check-doc-sync: ${errors.length} issue(s) found:\n`);
     for (const e of errors) console.error(`  • ${e}\n`);
-    console.error("Fix the docs (llms.txt / RECIPES.md) so they match the source, then re-run.");
+    console.error("Fix the docs (llms.txt / RECIPES.md / README.md) so they match the source, then re-run.");
     if (globalThis.process) globalThis.process.exitCode = 1;
     return;
   }
 
-  console.log("check-doc-sync: llms.txt and RECIPES.md are in sync with the source.");
+  console.log("check-doc-sync: llms.txt, RECIPES.md and README.md are in sync with the source.");
 };
 
 main().catch((error) => {

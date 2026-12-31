@@ -2,7 +2,8 @@ import { formatTemplate } from "../src/formatTemplate.js";
 import { Logger } from "../src/index.js";
 import type { IMeta, IStackFrame } from "../src/interfaces.js";
 import { consoleSupportsCssStyling, isBrowserEnvironment, safeGetCwd } from "../src/internal/environment.js";
-import { collectErrorCauses, toError, toErrorObject } from "../src/internal/errorUtils.js";
+import { collectErrorCauses, toError } from "../src/internal/errorCauses.js";
+import { toErrorObject } from "../src/internal/errorUtils.js";
 import { buildPrettyMeta } from "../src/internal/metaFormatting.js";
 
 const globalAny = globalThis as Record<string, unknown>;

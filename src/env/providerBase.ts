@@ -1,9 +1,12 @@
 import { formatTemplate } from "../formatTemplate.js";
 import type { ILogObjMeta, IMeta, ISettings, IStackFrame } from "../interfaces.js";
 import { consoleSupportsCssStyling, safeGetCwd } from "../internal/environment.js";
-import { collectErrorCauses, safeErrorString } from "../internal/errorUtils.js";
+import { collectErrorCauses } from "../internal/errorCauses.js";
+import { containedErrors, errorFields, isErrorObject, limitNestedErrors, withHiddenFields } from "../internal/errorFields.js";
+import { isRealError, safeErrorString } from "../internal/errorUtils.js";
 import type { InspectOptions } from "../internal/InspectOptions.interface.js";
 import { jsonStringifyRecursive } from "../internal/jsonStringifyRecursive.js";
+import { stringifyInline } from "../internal/jsonStringifySafe.js";
 import { buildPrettyMeta } from "../internal/metaFormatting.js";
 import { nativeConsoleMethod } from "../internal/nativeConsole.js";
 import type { FormatWithOptions } from "../render/inspect.js";
@@ -22,10 +25,12 @@ import {
   type RuntimeInfo,
   type RuntimeMetaStatic,
   type SourceMapResolver,
-  stringifyFallback,
   stripAnsi,
 } from "./shared.js";
 import { buildStackTrace, clampIndex, findFirstExternalFrameIndex, getDefaultIgnorePatterns } from "./stackTrace.js";
+
+/** How many levels of errors inside errors get a full section in pretty output. */
+const MAX_CONTAINED_DEPTH = 10;
 
 /**
  * The runtime-agnostic {@link EnvironmentProvider} implementation shared by the node, universal, and
@@ -156,12 +161,48 @@ export function createProviderBase(config: ProviderBaseConfig): ProviderBase {
   }
 
   /** Run the configured formatWithOptions, falling back to a best-effort stringify if it throws. */
-  function formatWithOptionsSafe(options: InspectOptions, args: unknown[]): string {
+  function formatWithOptionsSafe<LogObj>(settings: ISettings<LogObj>, logArgs: unknown[]): string {
+    const options: InspectOptions = settings.pretty.inspectOptions;
+    let args = logArgs;
     try {
+      args = limitNestedErrors(logArgs, settings.errors?.fields);
       return config.getFormatWithOptions()(options, ...args);
     } catch {
-      return args.map(stringifyFallback).join(" ");
+      return args.map((arg) => stringifyInline(arg, settings.errors?.fields)).join(" ");
     }
+  }
+
+  /**
+   * The sections below an error's own frames: what an AggregateError contains, then the `cause` chain. An error
+   * inside `errors` brings its own sections, indented; one that was printed before, or is nested very deeply, gets its
+   * header line only.
+   */
+  function relatedErrorSections<LogObj>(error: Error, settings: ISettings<LogObj>, seen: Set<unknown> = new Set(), depth = 0): string[] {
+    seen.add(error);
+    const rule = settings.errors?.fields;
+    const section = (title: string, related: Error): string => {
+      const message = formatErrorMessage(related, rule);
+      const header = `${title}: ${safeErrorString(related, "name", "Error")}${message ? `: ${message}` : ""}`;
+      return [header, ...formatStackFrames(buildStackTrace(related, parseStackLine), settings)].join("\n");
+    };
+    const contained = (holder: Error): string[] =>
+      containedErrors(errorFields(holder, rule).errors).map((item, index) => {
+        const title = `Contains (${index + 1})`;
+        if (!isRealError(item)) {
+          return `${title}: ${stringifyInline(item, rule)}`;
+        }
+        if (seen.has(item) || depth >= MAX_CONTAINED_DEPTH) {
+          return `${title}: ${safeErrorString(item, "name", "Error")}: ${safeErrorString(item, "message", "")}`;
+        }
+        const nested = relatedErrorSections(item, settings, seen, depth + 1).map((text) => text.replace(/^/gm, "  "));
+        return [section(title, item), ...nested].join("\n");
+      });
+    const sections = contained(error);
+    collectErrorCauses(error, { fields: rule }).forEach((cause, index) => {
+      seen.add(cause);
+      sections.push(section(`Caused by (${index + 1})`, cause), ...contained(cause).map((text) => text.replace(/^/gm, "  ")));
+    });
+    return sections;
   }
 
   /** Resolve the caller's stack frame from a captured error, honoring manual index / auto-detection. */
@@ -208,19 +249,15 @@ export function createProviderBase(config: ProviderBaseConfig): ProviderBase {
         { args: [], errors: [] },
       );
     },
-    prettyFormatErrorObj<LogObj>(error: Error, settings: ISettings<LogObj>): string {
-      const stackLines = formatStackFrames(methods.getErrorTrace(error), settings);
-      const causeSections = collectErrorCauses(error).map((cause, index) => {
-        const causeMessage = safeErrorString(cause, "message", "");
-        const header = `Caused by (${index + 1}): ${safeErrorString(cause, "name", "Error")}${causeMessage ? `: ${causeMessage}` : ""}`;
-        const frames = formatStackFrames(buildStackTrace(cause, parseStackLine), settings);
-        return [header, ...frames].join("\n");
-      });
+    prettyFormatErrorObj<LogObj>(input: Error, settings: ISettings<LogObj>): string {
+      const serialized = isErrorObject(input);
+      const error = serialized ? (withHiddenFields(input, settings.errors?.fields) as unknown as Error) : input;
+      const stackLines = formatStackFrames(methods.getErrorTrace(serialized ? input.nativeError : input), settings);
 
       const placeholderValuesError = {
         errorName: ` ${safeErrorString(error, "name", "Error")} `,
-        errorMessage: formatErrorMessage(error),
-        errorStack: [...stackLines, ...causeSections].join("\n"),
+        errorMessage: formatErrorMessage(error, settings.errors?.fields),
+        errorStack: [...stackLines, ...relatedErrorSections(error, settings)].join("\n"),
       };
 
       return formatTemplate(settings, settings.pretty.errorTemplate, placeholderValuesError);
@@ -233,7 +270,7 @@ export function createProviderBase(config: ProviderBaseConfig): ProviderBase {
       const metaMarkupForText = prettyLogs ? logMetaMarkup : stripAnsi(logMetaMarkup);
 
       settings.pretty.inspectOptions.colors = prettyLogs;
-      const formattedArgs = formatWithOptionsSafe(settings.pretty.inspectOptions, logArgs);
+      const formattedArgs = formatWithOptionsSafe(settings, logArgs);
       return metaMarkupForText + formattedArgs + logErrorsStr;
     },
     transportFormatted<LogObj>(logMetaMarkup: string, logArgs: unknown[], logErrors: string[], logMeta: IMeta | undefined, settings: ISettings<LogObj>): void {
@@ -250,7 +287,7 @@ export function createProviderBase(config: ProviderBaseConfig): ProviderBase {
       if (prettyLogs && usesBrowserStack && consoleSupportsCssStyling()) {
         const sanitizedMetaMarkup = stripAnsi(logMetaMarkup);
         settings.pretty.inspectOptions.colors = false;
-        const formattedArgs = nativeArgs ? "" : formatWithOptionsSafe(settings.pretty.inspectOptions, logArgs);
+        const formattedArgs = nativeArgs ? "" : formatWithOptionsSafe(settings, logArgs);
         const cssMeta = logMeta != null ? buildCssMetaOutput(settings, logMeta) : { text: sanitizedMetaMarkup, styles: [] };
         const hasCssMeta = cssMeta.text.length > 0 && cssMeta.styles.length > 0;
         const metaOutput = hasCssMeta ? cssMeta.text : sanitizedMetaMarkup;
@@ -279,7 +316,7 @@ export function createProviderBase(config: ProviderBaseConfig): ProviderBase {
         log(metaPrefix, ...logArgs, ...(logErrorsStr ? [logErrorsStr] : []));
         return;
       }
-      const formattedArgs = formatWithOptionsSafe(settings.pretty.inspectOptions, logArgs);
+      const formattedArgs = formatWithOptionsSafe(settings, logArgs);
       log(metaPrefix + formattedArgs + logErrorsStr);
     },
     transportJSON<LogObj>(json: LogObj & ILogObjMeta): void {

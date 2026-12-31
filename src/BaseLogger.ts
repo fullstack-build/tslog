@@ -1,10 +1,11 @@
 import type { AsyncContextFields, AsyncContextStore } from "./core/asyncContext.js";
 import { createAsyncContextStore, createAsyncContextStoreFromInstance } from "./core/asyncContext.js";
+import { mergePinoSerializers, type SerializeContext, type Serializers, serializeFields } from "./core/childSerializers.js";
 import { TslogConfigError } from "./core/config.js";
 import type { CoreFeatures, MaskingLike } from "./core/features.js";
 import { DEFAULT_PERSIST_LEVEL_KEY, readPersistedLevel, writePersistedLevel } from "./core/levelPersistence.js";
 import { resolveLogLevelId as resolveLevelId, validateCustomLevel } from "./core/levels.js";
-import { type LogObjDeps, recursiveCloneAndExecuteFunctions, toLogObj } from "./core/logObj.js";
+import { bindLogObjDeps, type LogObjDeps, recursiveCloneAndExecuteFunctions, toLogObj } from "./core/logObj.js";
 import { attachMaskedArgs, resolveFormatter, runMiddleware } from "./core/pipeline.js";
 import { devWarningsEnabled, emitConfigWarning, normalizeSettings, resolveLogLevelId } from "./core/settings.js";
 import { attachTransport, dispatchToTransports, disposeAll, flushAll } from "./core/transports.js";
@@ -23,11 +24,15 @@ import type {
   Transport,
   TransportFn,
 } from "./interfaces.js";
+import { keepNativeError } from "./internal/errorFields.js";
 import { nativeConsoleMethod } from "./internal/nativeConsole.js";
-import { renderJsonUnplanned } from "./render/json.js";
+import { isReservedHeadKey, renderJsonUnplanned } from "./render/json.js";
 import { urlToObject } from "./urlToObj.js";
 
 export * from "./interfaces.js";
+
+// Bindings already reported as invisible in JSON output, by key.
+const reportedHeadKeyBindings = new Set<string>();
 
 // Fallbacks for a BaseLogger constructed WITHOUT an injected feature set (direct/advanced use — every
 // published entry injects one). JSON output uses the plan-free renderer (byte-identical lines) and
@@ -127,6 +132,8 @@ export class BaseLogger<LogObj> {
   private hasCustomLevels = false;
   // The pre-mask bindings as supplied by the caller; the source getSubLogger merges from (see above).
   private rawBindings?: Record<string, unknown>;
+  // Field serializers handed over by Fastify or another pino-style child() call (see core/childSerializers.ts).
+  private serializers?: Serializers;
   // Cached no-op stand-in returned by `if(false)` — built lazily on first falsy conditional call so a
   // logger that never uses `if()` pays nothing. See _getConditionalNoop().
   private _conditionalNoop?: this;
@@ -155,7 +162,9 @@ export class BaseLogger<LogObj> {
       isBuffer: (value) => this.runtime.isBuffer(value),
       getErrorTrace: (error) => this.runtime.getErrorTrace(error),
       maxErrorCauseDepth: this.maxErrorCauseDepth,
+      errorFields: () => this.settings.errors?.fields,
     };
+    bindLogObjDeps(this.settings, this.logObjDeps);
 
     // Opt-in browser log-level persistence (M4.6): when `persistLevel` is set, seed `minLevel` from
     // localStorage so a level flipped in the devtools console survives a reload. Off-browser / when no value
@@ -234,6 +243,10 @@ export class BaseLogger<LogObj> {
    * Drop binding keys that would corrupt the record shape: a key equal to the configured message key
    * or meta property hijacks message promotion, and an integer-like key gets hoisted by JS object
    * enumeration (and permanently bails the precompiled JSON line plan). Warns in development.
+   *
+   * A key named like one of the line's own head keys (level, levelId, time) stays on the record, where
+   * transports can read it, but the JSON line cannot show it. That only gets the warning, once per key: every
+   * sub-logger passes through here with the bindings it inherited.
    */
   private _sanitizeBindings(bindings: Record<string, unknown>): void {
     for (const key of Object.keys(bindings)) {
@@ -245,6 +258,11 @@ export class BaseLogger<LogObj> {
             `binding "${key}" was dropped: ${integerLike ? "integer-like keys are hoisted by JS object semantics" : "it collides with a reserved record key"} — rename the binding.`,
           );
         }
+      } else if (isReservedHeadKey(key, this.settings.json) && !reportedHeadKeyBindings.has(key) && devWarningsEnabled()) {
+        reportedHeadKeyBindings.add(key);
+        emitConfigWarning(
+          `binding "${key}" does not appear in JSON output: the line's own "${key}" wins — rename the binding, or the line's key in the json settings.`,
+        );
       }
     }
   }
@@ -326,11 +344,18 @@ export class BaseLogger<LogObj> {
       middlewareMeta = context.meta;
     }
 
+    // After the middleware, so fields it added are serialized too, and before the mask.
+    if (this.serializers !== undefined) {
+      const context = this._serializeContext(this.serializers);
+      logArgs = logArgs.map((arg) => serializeFields(arg, context));
+    }
+
     // Mask / normalize the (possibly middleware-rewritten) args through the masking engine.
     const maskedArgs: unknown[] = this.maskingEngine.mask(logArgs);
 
     // Execute default LogObj functions for every log (e.g. requestId), then build the flat log object.
-    const thisLogObj: LogObj | undefined = this.logObj != null ? recursiveCloneAndExecuteFunctions(this.logObj) : undefined;
+    // Masked AFTER the functions ran, so generated values are covered too.
+    const thisLogObj: LogObj | undefined = this.logObj != null ? this._maskFields(recursiveCloneAndExecuteFunctions(this.logObj)) : undefined;
     const logObj: LogObj = toLogObj(maskedArgs, this.settings.argumentsArrayName, this.logObjDeps, thisLogObj, this.settings.bindings);
 
     // Attach the runtime _logMeta block (incl. v: 5 via the JSON renderer) to produce the finished record.
@@ -345,15 +370,11 @@ export class BaseLogger<LogObj> {
       if (this.settings.meta.attachContext) {
         const activeContext = this.asyncContextBox.store?.getStore();
         if (activeContext != null) {
-          for (const key of Object.keys(activeContext)) {
-            (recordMeta as unknown as Record<string, unknown>)[key] = activeContext[key];
-          }
+          this._attachMetaFields(recordMeta, activeContext);
         }
       }
       if (middlewareMeta != null) {
-        for (const key of Object.keys(middlewareMeta)) {
-          (recordMeta as unknown as Record<string, unknown>)[key] = middlewareMeta[key];
-        }
+        this._attachMetaFields(recordMeta, middlewareMeta);
       }
     }
 
@@ -625,12 +646,6 @@ export class BaseLogger<LogObj> {
   }
 
   /**
-   *  Returns a child logger based on the current instance with inherited settings
-   *
-   * @param settings - Overwrite settings inherited from parent logger
-   * @param logObj - Overwrite logObj for sub-logger
-   */
-  /**
    * Alias for {@link getSubLogger} (E2) — matches the pino/bunyan/winston `child(...)` convention that
    * AI models and many ecosystems reach for by reflex. Same inheritance semantics (settings/levels/context
    * are inherited and merged); both methods are kept.
@@ -642,7 +657,20 @@ export class BaseLogger<LogObj> {
     return this.getSubLogger(settings, logObj);
   }
 
+  /**
+   *  Returns a child logger based on the current instance with inherited settings
+   *
+   * @param settings - Overwrite settings inherited from parent logger
+   * @param logObj - Overwrite logObj for sub-logger. pino's `{ serializers }` options, as Fastify passes them, are
+   * recognized instead and applied to bindings and to the top-level fields of logged objects.
+   */
   public getSubLogger(settings?: ISettingsParam<LogObj>, logObj?: LogObj): BaseLogger<LogObj> {
+    // Fastify calls child({}, { serializers }): apply those instead of taking them for a default log object.
+    const pinoSerializers = mergePinoSerializers(logObj, this.serializers);
+    const serializers = pinoSerializers ?? this.serializers;
+    // Only the bindings of this call: inherited ones already went through the serializers of their logger.
+    const ownBindings =
+      serializers !== undefined && settings?.bindings != null ? serializeFields(settings.bindings, this._serializeContext(serializers)) : settings?.bindings;
     // Pass the merged settings to the constructor, which re-runs normalizeSettings so the grouped
     // fields (mask/json/attachedTransports/middleware) are re-resolved from the parent's resolved values
     // plus any sub-logger overrides. We hand a partial param shape; the constructor fully populates it.
@@ -667,6 +695,7 @@ export class BaseLogger<LogObj> {
       mask: { ...this.settings.mask, ...settings?.mask },
       stack: { ...this.settings.stack, ...settings?.stack },
       meta: { ...this.settings.meta, ...settings?.meta },
+      errors: { ...this.settings.errors, ...settings?.errors },
       attachedTransports: [...this.settings.attachedTransports, ...(settings?.attachedTransports ?? [])],
       middleware: [...this.settings.middleware, ...(settings?.middleware ?? [])],
       // collect parent names in Array
@@ -681,7 +710,7 @@ export class BaseLogger<LogObj> {
       // bindings merge down the chain: the child's extend (and win over) the parent's. Merge from the
       // RAW (pre-mask) values — the child constructor masks the merged object exactly once, so
       // non-idempotent censors ("hash", functions) never re-process already-masked values.
-      bindings: this.rawBindings != null || settings?.bindings != null ? { ...this.rawBindings, ...settings?.bindings } : undefined,
+      bindings: this.rawBindings != null || ownBindings != null ? { ...this.rawBindings, ...ownBindings } : undefined,
       // A nullish child value inherits the parent's injected instance (passing `null` must not silently
       // swap the family onto an auto-resolved store while still sharing the parent's box below).
       contextStorage: settings?.contextStorage ?? this.settings.contextStorage,
@@ -695,17 +724,51 @@ export class BaseLogger<LogObj> {
         callerFrame?: number,
         features?: CoreFeatures,
       ) => this
-    )(subLoggerSettings, logObj ?? this.logObj, this.runtime, this.callerFrame, this.features);
+    )(subLoggerSettings, pinoSerializers ? this.logObj : (logObj ?? this.logObj), this.runtime, this.callerFrame, this.features);
     // Share the async context BOX (M2.13) with the child so a context entered anywhere in the family —
     // even via a member created later — propagates to every member's calls. A child that injects its OWN
     // `contextStorage` opts out of the family store and keeps its fresh box instead.
     if (settings?.contextStorage == null || settings.contextStorage === this.settings.contextStorage) {
       subLogger.asyncContextBox = this.asyncContextBox;
     }
+    subLogger.serializers = serializers;
     // Everything the child received from this logger's list is inherited (including what THIS logger
     // itself inherited): the child's disposers flush them but never dispose them.
     subLogger.inheritedTransports = new WeakSet(this.settings.attachedTransports as unknown as object[]);
     return subLogger;
+  }
+
+  private _serializeContext(serializers: Serializers): SerializeContext {
+    return { serializers, errorKey: this.settings.json.errorKey, isError: (value) => this.runtime.isError(value) };
+  }
+
+  /**
+   * Mask a bag of fields that reaches the record without being a log argument (default LogObj, async
+   * context, middleware meta). Returns `fields` itself when no mask is configured. Otherwise only the
+   * source's enumerable keys are carried over: the masking clone defines every own property as
+   * enumerable, which would make a hidden field appear in the output. Valid trace ids survive `mask.regex`.
+   */
+  private _maskFields<T>(fields: T): T {
+    const masked = this.maskingEngine.mask([fields], true)[0] as T;
+    if (masked === fields) {
+      return fields;
+    }
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(fields as object)) {
+      // `censor: "remove"` drops a matched key from the clone; it must not come back as `undefined`.
+      if (Object.hasOwn(masked as object, key)) {
+        result[key] = (masked as Record<string, unknown>)[key];
+      }
+    }
+    return result as T;
+  }
+
+  /** Copy caller-supplied fields onto the record's meta block, masked. The logger's own meta fields are never masked. */
+  private _attachMetaFields(recordMeta: IMeta, fields: Record<string, unknown>): void {
+    const masked = this._maskFields(fields);
+    for (const key of Object.keys(masked)) {
+      (recordMeta as unknown as Record<string, unknown>)[key] = masked[key];
+    }
   }
 
   private _resolveLogArguments(args: unknown[]): unknown[] {
@@ -746,10 +809,10 @@ export class BaseLogger<LogObj> {
       }
     }
     // NOTE: the spread also carries the enumerable symbol-keyed SPREAD_SHAPE_HINT forward.
-    return {
+    return keepNativeError(logObj as object, {
       ...logObj,
       [this.settings.meta.property]: meta,
-    };
+    });
   }
 
   private _shouldCaptureStack(): boolean {

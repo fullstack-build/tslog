@@ -2,9 +2,10 @@ import { type AsyncContextStore, createAsyncContextStore } from "../core/asyncCo
 import type { ILogObjMeta, IMeta, ISettings, IStackFrame } from "../interfaces.js";
 import { safeErrorString } from "../internal/errorUtils.js";
 import { jsonStringifyRecursive } from "../internal/jsonStringifyRecursive.js";
+import { stringifyInline } from "../internal/jsonStringifySafe.js";
 import { nativeConsoleMethod } from "../internal/nativeConsole.js";
 import type { EnvironmentProvider } from "./environment.js";
-import { createRuntimeMeta, detectRuntimeInfo, isNativeError, type RuntimeMetaStatic, stringifyFallback } from "./shared.js";
+import { createRuntimeMeta, detectRuntimeInfo, isNativeError, type RuntimeMetaStatic } from "./shared.js";
 
 /**
  * The SLIM {@link EnvironmentProvider} — injected by the `tslog/slim` entry, whose whole point is the
@@ -69,7 +70,7 @@ export function createSlimEnvironment(): EnvironmentProvider {
     },
     prettyFormatLine<LogObj>(maskedArgs: unknown[], meta: IMeta | undefined, settings: ISettings<LogObj>): string {
       const { args, errors } = provider.prettyFormatLogObj(maskedArgs, settings);
-      const body = [...args.map(stringifyFallback), ...errors].join(" ");
+      const body = [...args.map((arg) => stringifyInline(arg, settings.errors?.fields)), ...errors].join(" ");
       /* v8 ignore next 3 -- defensive: slim rejects type "pretty" at construction; per-transport pretty formatting always passes a meta */
       if (meta == null) {
         return body;
@@ -78,14 +79,8 @@ export function createSlimEnvironment(): EnvironmentProvider {
       const level = meta.logLevelName ?? "";
       return `${level}\t${body}`;
     },
-    transportFormatted<LogObj>(
-      logMetaMarkup: string,
-      logArgs: unknown[],
-      logErrors: string[],
-      _logMeta: IMeta | undefined,
-      _settings: ISettings<LogObj>,
-    ): void {
-      nativeConsoleMethod("log")(logMetaMarkup + [...logArgs.map(stringifyFallback), ...logErrors].join(" "));
+    transportFormatted<LogObj>(logMetaMarkup: string, logArgs: unknown[], logErrors: string[], _logMeta: IMeta | undefined, settings: ISettings<LogObj>): void {
+      nativeConsoleMethod("log")(logMetaMarkup + [...logArgs.map((arg) => stringifyInline(arg, settings.errors?.fields)), ...logErrors].join(" "));
     },
     transportJSON<LogObj>(json: LogObj & ILogObjMeta): void {
       nativeConsoleMethod("log")(jsonStringifyRecursive(json));

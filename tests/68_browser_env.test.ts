@@ -15,7 +15,6 @@ import {
   parseServerStackLine,
   type RuntimeInfo,
   resolveHermesVersion,
-  stringifyFallback,
   stripAnsi,
 } from "../src/env/shared.js";
 import {
@@ -28,12 +27,13 @@ import {
 } from "../src/env/stackTrace.js";
 import { Logger } from "../src/index.js";
 import type { IMeta, ISettings, IStackFrame } from "../src/interfaces.js";
+import { stringifyInline } from "../src/internal/jsonStringifySafe.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 // ------------------------------------------------------------------------------------------------
 // Global-stubbing harness (identical to tests/31-35): navigator is a getter-only property in Node,
 // so it must be driven by vi.stubGlobal / restored by vi.unstubAllGlobals.
 // ------------------------------------------------------------------------------------------------
-const globalAny = globalThis as Record<string, unknown>;
 let saved: Record<string, unknown>;
 
 beforeEach(() => {
@@ -322,10 +322,10 @@ describe("shared.ts runtime detection", () => {
 });
 
 describe("shared.ts error / value formatting", () => {
-  test("stringifyFallback passes strings through and JSON-stringifies other values", () => {
-    expect(stringifyFallback("plain")).toBe("plain");
-    expect(stringifyFallback({ a: 1 })).toBe('{"a":1}');
-    expect(stringifyFallback(42)).toBe("42");
+  test("stringifyInline passes strings through and JSON-stringifies other values", () => {
+    expect(stringifyInline("plain")).toBe("plain");
+    expect(stringifyInline({ a: 1 })).toBe('{"a":1}');
+    expect(stringifyInline(42)).toBe("42");
   });
 
   test("formatErrorMessage joins own enumerable non-function props, skipping stack/cause and functions", () => {
@@ -534,7 +534,7 @@ describe("shared.ts normalizeFilePath (direct)", () => {
 describe("shared.ts detectRuntimeInfo (residual node/unknown branches, direct via stubbed globals)", () => {
   // Bun/Deno detection (with and without version), worker detection, and the bare-process -> node
   // fallback are pinned in tests/31 and tests/33 through the providers (same shared detectRuntimeInfo).
-  test("detects Node from process.version alone", () => {
+  test.skipIf(isBun)("detects Node from process.version alone", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -547,7 +547,7 @@ describe("shared.ts detectRuntimeInfo (residual node/unknown branches, direct vi
     expect(info.version).toBe("v20.0.0");
   });
 
-  test("reports 'unknown' when no runtime marker is present", () => {
+  test.skipIf(isBun)("reports 'unknown' when no runtime marker is present", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;

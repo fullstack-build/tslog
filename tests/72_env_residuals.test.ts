@@ -6,15 +6,10 @@ import { parseReactNativeStackLine } from "../src/env/shared.js";
 import { findFirstExternalFrameIndex } from "../src/env/stackTrace.js";
 import { Logger } from "../src/index.node.js";
 import type { IMeta, ISettings, IStackFrame } from "../src/interfaces.js";
+import { globalAny } from "./support/globals.js";
 
 // Residual-branch coverage for the environment providers, the stackTrace helpers, and a handful of
 // tiny unowned branches (levels/settings/testing/box/worker). Every test drives a real, observable path.
-
-// Bun lacks some node: fd/worker tricks; gate the worker mock suite. The provider/parse tests below are
-// runtime-agnostic (they stub globals) and safe everywhere.
-const isNode = typeof process !== "undefined" && process.versions?.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
-const globalAny = globalThis as Record<string, unknown>;
 
 /** Save/restore the globals the runtime probe reads, then unstub Vitest stubs. */
 function withStubbedGlobals(run: () => void): void {
@@ -113,7 +108,7 @@ describe("universal provider residual branches", () => {
 /* providerBase worker arm of the CSS gate, driven through the browser provider                         */
 /* -------------------------------------------------------------------------------------------------- */
 
-describe.runIf(isNode)("browser provider residual branches", () => {
+describe("browser provider residual branches", () => {
   test("transportFormatted uses the CSS `%c` path on a WORKER runtime (usesBrowserStack worker arm)", () => {
     withStubbedGlobals(() => {
       // A worker runtime: importScripts is a function and Firefox-like UA → the `runtimeInfo.name ===
@@ -138,14 +133,13 @@ describe.runIf(isNode)("browser provider residual branches", () => {
 });
 
 /* -------------------------------------------------------------------------------------------------- */
-/* Node provider — formatWithOptionsSafe catch → stringifyFallback whose own JSON.stringify throws     */
+/* Node provider — formatWithOptionsSafe catch → stringifyInline                                       */
 /* -------------------------------------------------------------------------------------------------- */
 
-describe.runIf(isNode)("node provider residual branches", () => {
-  test("stringifyFallback falls back to String(value) when JSON.stringify also throws (BigInt after an inspect trap)", () => {
+describe("node provider residual branches", () => {
+  test("an object whose inspect hook throws is printed as JSON, BigInt included", () => {
     // Native util.formatWithOptions invokes the throwing custom-inspect hook and propagates the error →
-    // formatWithOptionsSafe's catch maps every arg through stringifyFallback. The hostile object then
-    // makes JSON.stringify throw too (BigInt property) → stringifyFallback's catch returns String(value).
+    // formatWithOptionsSafe's catch maps every arg through stringifyInline.
     const env = createNodeEnvironment();
     const settings = prettySettings();
     const hostile = {
@@ -155,9 +149,9 @@ describe.runIf(isNode)("node provider residual branches", () => {
       big: 1n,
     };
     const line = env.prettyFormatLine(["carrier", hostile], undefined, settings);
-    // The string arg passes through the fallback untouched; the hostile object renders via String().
+    // The string arg passes through the fallback untouched; the hostile object renders as JSON.
     expect(line).toContain("carrier");
-    expect(line).toContain("[object Object]");
+    expect(line).toContain('{"big":"1"}');
   });
 });
 

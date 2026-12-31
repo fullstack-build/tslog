@@ -39,7 +39,10 @@ const PROBES = [
   },
   {
     name: "tslog/slim (Logger, json)",
-    budgetGzipBytes: 10_500,
+    // 10_500 -> 11_000: errors nested in fields are serialized instead of dropped; measured 10_486 locally.
+    // 11_000 -> 11_500: the own properties of an error are chosen by `errors.fields`; measured 10_850 locally.
+    // 11_500 -> 12_000: per-child serializers for Fastify and a warning for dropped reserved fields; measured 11_566 locally.
+    budgetGzipBytes: 12_000,
     entry: `
       import { Logger } from "${entryPath("src/subpaths/slim.ts")}";
       const log = new Logger({ bindings: { service: "probe" } });
@@ -56,7 +59,14 @@ const PROBES = [
     // settings validation for them and for unknown pretty.styles keys; measured 22_780.
     // 23_000 -> 23_500: hex colors in pretty.styles (CSS, 24-bit ANSI, and decoding those back to CSS for
     // error blocks) plus masking of toJSON() results (#394, #395); measured 23_234 locally.
-    budgetGzipBytes: 23_500,
+    // 23_500 -> 24_500: mask settings without effect are reported in production, and masking
+    // changes; measured 23_726 locally.
+    // 24_500 -> 26_000: `errors.fields` for direct, nested and contained errors in JSON and pretty output, which
+    // needs its own pass over logged objects before they are inspected; measured 25_270 locally.
+    // 26_000 -> 26_500: the same child serializers and warning as above; measured 25_955 locally.
+    // 26_500 -> 27_000: class instances in the default log object stay usable when a mask is set, and serialized
+    // errors follow `errors.fields` and `mask.paths`; measured 26_970 locally.
+    budgetGzipBytes: 27_500,
     entry: `
       import { Logger } from "${entryPath("src/index.browser.ts")}";
       const log = new Logger({ type: "json" });

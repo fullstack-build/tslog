@@ -8,7 +8,7 @@
 ![tslog pretty output](https://raw.githubusercontent.com/fullstack-build/tslog/master/docs/public/assets/tslog.png "tslog pretty output in browser and Node.js")
 
 > [!NOTE]
-> **This is `tslog` v5.** It is a deliberate, breaking redesign — ESM-only, grouped settings, a new fields-first JSON shape, and middleware instead of `overwrite.*`. **If you are on the 4.x line, `4.11.0` is a safe place to stay** — most of the v5 performance wins were back-ported there with zero breaking changes. Upgrade when you want the new capabilities. See **[Upgrading from v4?](#upgrading-from-v4)**.
+> **This is `tslog` v5**, a breaking redesign of v4: ESM-only, grouped settings, a new fields-first JSON shape, and middleware instead of `overwrite.*`. Coming from 4.x? See **[Upgrading from v4?](#upgrading-from-v4)**. The 4.x line gets security fixes only, until 2027-12-31.
 
 
 ## Highlights
@@ -82,7 +82,7 @@ Donations help me allocate more time for my open source work.
 The per-runtime details are below.
 
 > [!IMPORTANT]
-> **tslog v5 is ESM-only and requires Node.js ≥ 22** (5.0–5.1 also ran on Node 20; stay on **`tslog@5.1.0`** if you are still on it). There is no CommonJS build and no `require("tslog")`. If you cannot move to ESM or off Node 16/18 yet, stay on **`tslog@4.11.0`** — it keeps CJS, Node 16+ and the v4 JSON shape. See **[Upgrading from v4?](#upgrading-from-v4)**.
+> **tslog v5 is ESM-only and requires Node.js ≥ 22.** CommonJS code can still load it: `require("tslog")` works on Node 22.12 or newer, which can load ES modules (22.12 itself prints an experimental warning). Older setups can use `await import("tslog")` or a bundler. See **[Upgrading from v4?](#upgrading-from-v4)**.
 
 ### Node.js
 
@@ -316,7 +316,7 @@ You can override the default `logObj` per child by passing a second argument: `m
 
 v5 settings are organized into **groups** — there are no flat keys like `prettyLogTemplate`, `maskValuesOfKeys`, or `hideLogPositionForProduction` anymore. Top-level keys cover identity and routing; the groups cover everything else.
 
-**Top-level:** `type` (`"pretty" | "json" | "hidden"` — omit for pretty everywhere, colored on a TTY), `name`, `parentNames`, `minLevel`, `argumentsArrayName`, `prefix` (string args prepended to every call and concatenated down the child chain — use `bindings` for JSON fields, `prefix` for message text), `bindings` (static bound fields — merged down the child chain, per-call fields win, masked once at construction), `attachedTransports`, `middleware`, `customLevels`, `persistLevel` / `persistLevelKey` (browser-only — persist runtime `setMinLevel()` changes in `localStorage` and restore on reload), `contextStorage` (bring-your-own `AsyncLocalStorage` for `runInContext` — the Cloudflare Workers seam), `clock` (injectable `() => Date` — deterministic tests, offset/monotonic stamping), `strictConfig` (throw a typed `TslogConfigError` on bad config — including unknown/typo'd keys and carried-over v4 flat keys, which otherwise warn in development with a did-you-mean suggestion).
+**Top-level:** `type` (`"pretty" | "json" | "hidden"` — omit for pretty everywhere, colored on a TTY), `name`, `parentNames`, `minLevel`, `argumentsArrayName`, `prefix` (string args prepended to every call and concatenated down the child chain — use `bindings` for fields; in JSON output the prefix takes the message's place: with `prefix: ["[db]"]`, `log.info("done", { ms: 5 })` gives `message: "[db]"`, `"1": "done"` and `"2": { ms: 5 }`, so keep `prefix` for pretty output), `bindings` (static bound fields — merged down the child chain, per-call fields win, masked once at construction), `attachedTransports`, `middleware`, `customLevels`, `persistLevel` / `persistLevelKey` (browser-only — persist runtime `setMinLevel()` changes in `localStorage` and restore on reload), `contextStorage` (bring-your-own `AsyncLocalStorage` for `runInContext` — the Cloudflare Workers seam), `clock` (injectable `() => Date` — deterministic tests, offset/monotonic stamping), `strictConfig` (throw a typed `TslogConfigError` on bad config — including unknown/typo'd keys and carried-over v4 flat keys, which otherwise warn in development with a did-you-mean suggestion; a mask setting that has no effect warns in production too, once per process on stderr, unless `TSLOG_DISABLE_WARNINGS` is set).
 
 | Group     | Keys |
 |-----------|------|
@@ -325,6 +325,7 @@ v5 settings are organized into **groups** — there are no flat keys like `prett
 | `mask`    | `keys` (`[]`), `caseInsensitive`, `regex` (`RegExp[]`), `placeholder` (`"[***]"`), `paths` (JSONPath-lite), `censor` (`string \| "remove" \| "hash" \| fn`), `hashLabel` (`"hash"`) |
 | `stack`   | `capture` (`"off" \| "lazy" \| "auto" \| "full"`), `internalFramePatterns` (`RegExp[]`) |
 | `meta`    | `property` (`"_logMeta"`), `attachContext` |
+| `errors`  | `fields` (`"primitive" \| "all" \| string[] \| false`): [which properties of an error are printed](#properties-of-an-error) |
 
 ```typescript
 const log = new Logger({
@@ -431,6 +432,26 @@ How arguments map to output:
 | `log.info({ a: 1 }, "hi")` | fields spread + `message: "hi"` |
 | `log.info("a", "b")` | `message: "a"`, `"1": "b"` |
 | `log.error(new Error("x"))` | serialized under `error` (cause chain preserved) |
+| `log.error({ err }, "hi")`, `log.error("hi", { err })` | the error stays under your key `err`, in the same form as under `error` |
+
+An error is serialized wherever it is: nested in an object or array, on a class instance or in the async context, and also when it comes from another realm (`node:vm`, an iframe). Its own `toJSON()` is not called.
+
+#### Properties of an error
+
+`name`, `message`, `stack` and `cause` are always printed. Libraries add their own properties to errors: some are useful (`code`, `status`), others are whole objects such as a request. `errors.fields` decides which of them are printed:
+
+```typescript
+new Logger({ errors: { fields: "primitive" } }); // default: strings, numbers, booleans, bigints, null and dates
+new Logger({ errors: { fields: ["code", "response"] } }); // only these, objects included
+new Logger({ errors: { fields: "all" } }); // every own enumerable property
+new Logger({ errors: { fields: false } }); // none
+```
+
+- The rule is the same for every error class, for logged, nested and `cause` errors, and for JSON, pretty and preset output.
+- The `errors` of an `AggregateError` are printed unless `fields` is `false`.
+- A secret in a plain string property is still printed. [`mask`](#masking-secrets) covers it, like everything else that is printed.
+- Objects passed to the browser console by reference (`pretty.passObjectsNatively`) are your own objects and are not changed.
+- `otlpFormat` maps the first logged error to the `exception.*` attributes, which have no place for other properties. Errors inside fields follow the rule.
 
 `name` / `parentNames` only appear when set (no `[undefined]` noise). Every key name is configurable via the `json` group, so you can match an existing schema:
 
@@ -467,11 +488,16 @@ kept). Sub-loggers inherit the parent's clock.
 
 On the Node entry, `type: "json"` lines are written through a **buffered stdout sink**: a whole
 event-loop turn's lines are batched into one `process.stdout.write` (flushing early past ~8 KB), which
-removes the per-line `console.log` overhead that dominates logger throughput. Delivery is safeguarded:
-`await logger.flush()` (and `await using`) resolves only after stdout accepted everything, and
-`process.exit()` / uncaught exceptions trigger a synchronous drain via exit hooks. Note that code
+removes the per-line `console.log` overhead that dominates logger throughput. Note that code
 intercepting `console.log` will no longer see JSON output on Node — spy on `process.stdout.write`, or
 use `type: "hidden"` plus a transport. Browser/universal (Deno, Bun, workers) builds keep `console.log`.
+
+> [!WARNING]
+> **`process.exit()` and uncaught exceptions can cut off the last JSON lines** when stdout is a pipe and the
+> reader is slower than your logs, as with a busy log collector. A process that ends on its own delivers
+> everything, and so does stdout redirected to a file. Prefer setting `process.exitCode` and letting the
+> process finish. If you must call `process.exit()`, `await logger.flush()` first: it hands every line to
+> stdout, which helps a lot, but a full pipe can still drop the end.
 
 
 ## Masking secrets
@@ -501,6 +527,7 @@ Masking is leak-proof by construction:
 - `regex` patterns are always applied **globally**: every occurrence in a string is redacted, whether or not you wrote the `g` flag.
 - Shared references and circular structures resolve to the same *masked* clone, so a secret can never escape through a second reference to the same object.
 - `keys` and `regex` also apply **inside `Map` and `Set`** contents (`paths` does not descend into them).
+- **Every source of fields is masked**, not only the arguments of a log call: `bindings`, the default log object (including values its functions generate), `runInContext` fields and whatever a middleware puts on `ctx.meta`. `paths` start at the root of each of these objects. tslog's own `_logMeta` fields (level, name, position, ...) are never masked, and `getContext()` still returns the original values. In the last three, `regex` skips a valid `trace_id` or `span_id` so correlation keeps working with a broad token pattern; `keys` and `paths` still mask them.
 - **Values with `toJSON()` are masked by their serialized form.** Class instances (including ones with `#private` fields), Immutable.js collections and other objects that serialize through `toJSON()` have it called on the original value, and its result is masked like any other value at the same path, so the JSON line and a pretty error `cause` show the masked result. Pretty output of the object itself still inspects its own (masked) properties.
 - **Errors are masked like any other object.** A logged `Error`, top-level or nested, is replaced by a masked clone and the caller's instance stays untouched. `regex` covers the `message` and the `<name>: <message>` header of a V8-style stack, but never the frames, so a broad pattern cannot corrupt `line:col` positions. `keys`, `regex` and `paths` cover every other own property (`code`, `extensions`, ...) and the `cause` chain. `keys` skips `name`, `message` and `stack`, so `keys: ["name"]` does not blank every error, while `paths` can still target them (`paths: ["message"]`).
 
@@ -557,7 +584,7 @@ await log.flush();
 await using scoped = new Logger({ /* ... */ });
 ```
 
-Delivery guarantees: `log.flush()` awaits in-flight **async transport writes** as well as each transport's own `flush()`. Disposing a sub-logger flushes shared transports but only disposes the ones the child itself attached. The built-in transports register guarded exit hooks by default: the file transport drains synchronously even on `process.exit(...)` or an uncaught exception (and never crashes the process on fs errors — they are contained, reported via `onError`, and the open is retried); the http transport bounds every request with a timeout, retries with backoff, caps its buffer (oldest lines drop first), and flushes on `beforeExit`/`pagehide`; the worker transport keeps its thread unref'd so it never blocks process exit, drains on `beforeExit`, and survives a dead worker by respawning (then falling back to inline writes).
+Delivery guarantees: `log.flush()` awaits in-flight **async transport writes** as well as each transport's own `flush()`. Disposing a sub-logger flushes shared transports but only disposes the ones the child itself attached. The built-in transports register guarded exit hooks by default: the file transport drains synchronously even on `process.exit(...)` or an uncaught exception (and never crashes the process on fs errors — they are contained, reported via `onError`, and the open is retried); the http transport bounds every request with a timeout, retries with backoff, caps its buffer (oldest lines drop first), and flushes on `beforeExit`/`pagehide`; the worker transport keeps its thread unref'd so it never blocks process exit, drains on `beforeExit` (`process.exit(...)` loses whatever is still queued, which is everything if the process ends right after starting; `await log.flush()` first), and survives a dead worker by respawning (then falling back to inline writes).
 
 ### Built-in transport subpaths
 
@@ -628,7 +655,8 @@ log.attachTransport(pinoTransport((line) => process.stdout.write(line + "\n")));
 
 Errors are emitted in pino's serializer shape — `err: { type, message, stack }` with `stack` as the
 raw multi-line string (what `pino-pretty`, Datadog, GCP Error Reporting, and Sentry parse), `cause`
-chain recursed. Prefer tslog's structured frame arrays instead? `pinoFormat({ errorShape: "tslog" })`.
+chain recursed, plus the properties that [`errors.fields`](#properties-of-an-error) allows. pino itself copies every
+property; `errors: { fields: "all" }` does the same. Prefer tslog's structured frame arrays instead? `pinoFormat({ errorShape: "tslog" })`.
 
 ### OpenTelemetry — `tslog/otel`
 
@@ -640,7 +668,7 @@ errors, and correct `severityNumber`s — so batches POST straight to a collecto
 import { otelTraceContext, otlpBatchBody, otlpFormat } from "tslog/otel";
 import { httpTransport } from "tslog/transports/http";
 
-const log = new Logger({ type: "hidden" });
+const log = new Logger({ type: "hidden", stack: { capture: "off" } }); // OTLP output has no code position
 log.attachTransport(
   httpTransport({
     url: "http://collector:4318/v1/logs",
@@ -708,7 +736,7 @@ Error trackers and log platforms plug in as transports — no vendor-specific lo
 
 [Sentry](https://sentry.io) has two ingestion paths: **issues** (error tracking) and **[Sentry Logs](https://docs.sentry.io/platforms/javascript/guides/node/logs/)** (structured logs, searchable next to your traces). A tslog transport covers each — run one or both.
 
-**Errors → Sentry issues.** Forward `ERROR`/`FATAL` records while keeping your normal console/JSON output. The record a transport receives still carries the **native `Error` instance** (as `nativeError` on the serialized error), so Sentry gets the real exception — full stack and `cause` chain, proper issue grouping — not a stringified copy. With `mask` configured, `nativeError` is the masked clone: still a real `Error` with the same stack and `cause` chain, so grouping works and secrets stay out of Sentry too:
+**Errors → Sentry issues.** Forward `ERROR`/`FATAL` records while keeping your normal console/JSON output. The record a transport receives still carries the **native `Error` instance** (as `nativeError` on the serialized error), so Sentry gets the real exception — full stack and `cause` chain, proper issue grouping — not a stringified copy. With `mask` configured, `nativeError` is the masked clone: still a real `Error` with the same stack and `cause` chain, so grouping works and secrets stay out of Sentry too. `nativeError` is not enumerable: read it directly, it is not part of `JSON.stringify(record)` or a spread copy. An error inside a field (`{ err }`) is your own object on the raw record, so write `line` rather than stringifying `record`:
 
 ```typescript
 import * as Sentry from "@sentry/node";
@@ -969,9 +997,9 @@ logger.info({ ok: true }, "tested");
 
 The defaults are tuned for a great developer experience; for hot production paths, the biggest lever is stack capture.
 
-- **Batched stdout by default (Node).** JSON lines are buffered and written to stdout once per event-loop turn instead of one `console.log` per line, with flush/exit-hook safeguards (see *Batched stdout on Node* above).
+- **Batched stdout by default (Node).** JSON lines are buffered and written to stdout once per event-loop turn instead of one `console.log` per line, see *Batched stdout on Node* above for what that means at exit.
 - **Stack capture only when it's needed.** Pretty output defaults to `stack: { capture: "auto" }` — frames are captured only when the rendered template actually shows a code position — and `type: "json"` defaults to `"off"`, so production JSON pays nothing.
-- **The stack lever.** Set `stack: { capture: "off" }` to skip code-position capture entirely on hot paths, `"lazy"` to capture cheaply and defer parsing until something reads the frames, or `"full"` when you want complete frames for debugging.
+- **The stack lever.** A `type: "hidden"` logger captures positions for its transports, so turn that off when they don't use them. Set `stack: { capture: "off" }` to skip code-position capture entirely on hot paths, `"lazy"` to capture cheaply and defer parsing until something reads the frames, or `"full"` when you want complete frames for debugging.
 - **Tree-shakeable everything.** Presets, transports and helpers are opt-in subpaths with `sideEffects: false`, so unused features never reach your bundle.
 
 Benchmarks are run internally against pino, winston, bunyan, and consola, but the raw numbers aren't published — they vary too much by machine and workload to be a fair, stable comparison to share.
@@ -983,7 +1011,11 @@ Switching loggers is mostly a mapping exercise, and tslog's call signature is de
 
 ### From pino
 
-pino and tslog v5 share the fields-first call shape and the flat-JSON philosophy, so call sites carry over as-is:
+pino and tslog v5 share the fields-first call shape and the flat-JSON philosophy, so most call sites carry over. Three need a change:
+
+- `log.error(err, "msg")`: write `log.error("msg", err)`. With the error first, JSON output puts the error under `message` and the text under `"1"`.
+- `log.info("%s joined", name)`: there is no `%s` interpolation. Pass fields, or use a template literal.
+- `log.child({ requestId })`: bind fields with `log.child({ bindings: { requestId } })`, because `child()` takes settings.
 
 ```typescript
 // ── pino ──
@@ -1024,9 +1056,27 @@ const db = logger.child({ name: "db", bindings: { module: "db" } });
 ```typescript
 import { pinoTransport } from "tslog/presets/pino";
 
-const logger = new Logger({ type: "hidden" });
+const logger = new Logger({ type: "hidden", stack: { capture: "off" } }); // pino's shape has no code position
 logger.attachTransport(pinoTransport((line) => process.stdout.write(line + "\n")));
 ```
+
+**Fastify.** Pass the logger as `loggerInstance`. Fastify hands its serializers to `child()`, including your own `logSerializers`, and tslog applies them to logged fields and bindings. A request is logged as method, URL and address instead of the raw object with all its headers. Errors keep tslog's own format unless you set an `err` serializer:
+
+```typescript
+import Fastify, { type FastifyBaseLogger } from "fastify";
+import { Logger } from "tslog";
+
+const log = new Logger({ type: "json" });
+const app = Fastify({
+  loggerInstance: log as unknown as FastifyBaseLogger, // Fastify's type also asks for pino's `level` and `silent`
+  // Without this, lines lack the request id and a route's `logLevel` has no effect.
+  childLoggerFactory: (logger, bindings, options) =>
+    logger.child({ bindings, minLevel: options.level }, options.serializers ? options : undefined),
+});
+// → {"message":"incoming request","level":"INFO",…,"reqId":"req-1","req":{"method":"GET","url":"/",…}}
+```
+
+tslog has no `silent` level: a route with `logLevel: "silent"` logs like the others. Use `logLevel: "fatal"` for quiet routes such as health checks.
 
 ### From winston
 
@@ -1072,7 +1122,7 @@ logger.info("payment accepted", { orderId: 7 });
 | `transports: [...]` with per-transport `level` / `format` | `attachTransport({ minLevel, format, write })` — same idea, and it returns a detach function |
 | custom `Transport` subclass (stream machinery) | a plain object or a bare function: `attachTransport((record) => …)` |
 | `logger.child({ requestId })` | `child({ bindings: { requestId } })` — or skip per-request children: `runInContext({ requestId }, fn)` |
-| flushing on shutdown (long-standing footgun) | `await logger.flush()`, `await using`, and built-in exit-hook drains |
+| flushing on shutdown (long-standing footgun) | `await logger.flush()` or `await using` before exiting (see *Batched stdout on Node* for the limits) |
 
 **Gotchas.** `%s`-style splat interpolation is not supported — log fields instead of format strings. `handleExceptions` / `handleRejections` have no equivalent — register `process.on("uncaughtException", (err) => logger.fatal(err))` yourself. And winston's default logger silently drops everything until a transport is added; tslog always has working output, so if you relied on that silence, use `type: "hidden"`.
 
@@ -1119,9 +1169,9 @@ Whichever logger you come from, `createTestLogger` from `tslog/testing` captures
 ## <a name="upgrading-from-v4"></a>Upgrading from v4?
 
 > [!IMPORTANT]
-> **`tslog@4.11.0` is the safe staying point.** Most of the v5 performance wins (faster lazy stack capture, transport isolation, masking fixes) were back-ported to **4.11.0 with zero breaking changes**. If you are on the 4.x line and just want the wins, `npm install tslog@4.11.0` keeps your existing settings, CJS `require`, Node 16+, and the v4 JSON shape exactly as they are. There is no deprecation pressure.
+> **Use v5.** The 4.x line gets security fixes only, until 2027-12-31, and no new features. If you can't move yet, because you need Node older than 22 for example, `npm install tslog@4` gets you the latest 4.x release as a stopgap.
 
-Move to **v5** when you actually want its new capabilities: opt-in structured JSON output, the flat fields-first JSON shape, grouped settings, `use()` middleware, per-transport level/format, the presets, and the AI/agent DX. v5 is ESM-only and requires Node ≥ 22 (≥ 20 up to 5.1).
+**v5** brings opt-in structured JSON output, the flat fields-first JSON shape, grouped settings, `use()` middleware, per-transport level/format, the presets, and the AI/agent DX. v5 is ESM-only and requires Node ≥ 22; CommonJS code can load it with `require("tslog")` on Node 22.12 or newer.
 
 👉 **Full guide: [MIGRATION_v4_to_v5.md](./MIGRATION_v4_to_v5.md)** — it maps every removed v4 setting (`stylePrettyLogs`, `prettyLogTemplate`, `maskValuesOfKeys`, `metaProperty`, `hideLogPositionForProduction`, the whole `overwrite.*` family, …) to its v5 replacement.
 

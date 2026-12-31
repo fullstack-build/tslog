@@ -369,6 +369,32 @@ export interface IMetaSettings {
 }
 
 /**
+ * Which own properties of an error are printed next to `name`, `message`, `stack` and `cause`:
+ * - `"primitive"` (default): strings, numbers, booleans, bigints, `null` and dates, e.g. `code` or `status`.
+ * - `"all"`: every own enumerable property, objects included.
+ * - a list of names, e.g. `["code", "response"]`: only these, objects included.
+ * - `false`: none.
+ */
+export type TErrorFields = "primitive" | "all" | string[] | false;
+
+/**
+ * The `errors` group: what is printed of a logged error, in JSON and pretty output alike.
+ *
+ * @example { errors: { fields: ["code", "response"] } }
+ */
+export interface IErrorSettings {
+  /**
+   * Which own properties of an error are printed next to `name`, `message`, `stack` and `cause`, for a logged
+   * error as well as one nested in an object or in a `cause` chain. Default: `"primitive"`, because libraries
+   * attach whole objects to their errors.
+   *
+   * The `errors` of an `AggregateError` are printed unless this is `false`. `mask` applies to everything printed.
+   * Objects handed to the console by reference ({@link IPrettySettings.passObjectsNatively}) are not changed.
+   */
+  fields?: TErrorFields;
+}
+
+/**
  * The `pretty` group: every control for the human-readable (`type: "pretty"`) output — the log/error
  * templates, the timezone, the per-token styles, the level→console-method map, and the inspect options.
  *
@@ -561,6 +587,11 @@ export interface ISettingsParam<LogObj> {
    * @example { meta: { property: "$meta", attachContext: false } }
    */
   meta?: IMetaSettings;
+  /**
+   * The `errors` group: which own properties of an error are printed. See {@link IErrorSettings}.
+   * @example { errors: { fields: "all" } }
+   */
+  errors?: IErrorSettings;
   /**  Prefix every log message of this logger. */
   prefix?: unknown[];
   /**
@@ -598,7 +629,8 @@ export interface ISettingsParam<LogObj> {
    * logger construction with the `mask` settings; treat the resolved `settings.bindings` as
    * read-only afterwards (runtime reassignment bypasses masking — create a child with `bindings`
    * instead). Keys colliding with the configured message/meta keys, `__proto__`, or integer-like
-   * names are dropped with a development warning.
+   * names are dropped with a development warning. A key named like the line's own `level`, `levelId` or
+   * `time` stays on the record for transports but never shows in JSON output; that warns in development too.
    * @example { name: "api", bindings: { tenant: "acme", region: "eu" } }
    */
   bindings?: Record<string, unknown>;
@@ -683,6 +715,8 @@ export interface ISettings<LogObj> extends ISettingsParam<LogObj> {
   stack: IResolvedStackSettings;
   /** Resolved `meta` group: `property` and `attachContext` always present. See {@link IResolvedMetaSettings}. */
   meta: IResolvedMetaSettings;
+  /** Resolved `errors` group with `fields` defaulted. See {@link IErrorSettings}. */
+  errors: Required<IErrorSettings>;
   prefix: unknown[];
   /** Resolved transports: bare {@link TransportFn}s passed in are normalized into {@link Transport}s. */
   attachedTransports: Transport<LogObj>[];
@@ -728,7 +762,7 @@ export interface IErrorObject {
   name: string;
   /** Error message */
   message: string;
-  /** native Error object */
+  /** Native Error object. Not enumerable, so stringifying a record does not print what a library attached to it. */
   nativeError: Error;
   /** Stack trace of the error */
   stack: IStackFrame[];

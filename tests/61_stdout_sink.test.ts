@@ -184,11 +184,7 @@ describe("fallbacks and scope", () => {
   });
 });
 
-// The subprocess repros spawn `node --import tsx`; under Bun/Deno process.execPath is not Node, so
-// the exit-semantics tests run on the Node suite only (the behavior under test is Node-specific).
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
-describe.runIf(isNode)("process exit integration", () => {
+describe("process exit integration", () => {
   function runAndCaptureStdout(script: string): string {
     return execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
       cwd: repoRoot,

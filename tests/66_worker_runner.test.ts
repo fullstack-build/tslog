@@ -10,10 +10,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // emit the protocol messages ({write}/{flush}/{close}) it listens for. This pins the file + std
 // destination branches, the flush ack round-trip, close/stream teardown, and the error swallow.
 
-// worker.runner.ts uses node:fs (createWriteStream, appendFileSync to fd 1/2) and node:events — all
-// Node-only. Bun lacks the process-std-fd appendFileSync trick + the exact worker_threads seam, so gate.
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 const RUNNER = "../src/subpaths/transports/worker.runner.js";
 
 /** A fake `parentPort`: a real EventEmitter (so `.on("message", …)` works) with the port API spied. */
@@ -93,7 +89,7 @@ afterEach(() => {
   }
 });
 
-describe.runIf(isNode)("worker.runner (worker-thread side)", () => {
+describe("worker.runner (worker-thread side)", () => {
   test("file destination: writes lines through the lazily-opened stream and creates the parent dir", async () => {
     const path = tmpLog();
     const port = await loadRunner({ destination: "file", path, eol: "\n", encoding: "utf8", append: true });

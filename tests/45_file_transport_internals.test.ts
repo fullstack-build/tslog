@@ -14,8 +14,6 @@ import type { ILogObjMeta } from "../src/interfaces.js";
 // module in the graph and the first `vi.doMock` after 27 unmocked tests would fail to apply. The mocks
 // are undone and the module registry reset in afterEach so nothing leaks to sibling test files.
 
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 const META = {} as ILogObjMeta;
 
 /** Poll until `predicate()` is true or the deadline passes — avoids racing on async stream events. */
@@ -88,7 +86,7 @@ async function loadFileTransport(createWriteStream: (...args: unknown[]) => unkn
   return (await import("../src/subpaths/transports/file.js")).fileTransport;
 }
 
-describe.runIf(isNode)("fileTransport (opened-stream internals)", () => {
+describe("fileTransport (opened-stream internals)", () => {
   afterEach(() => {
     vi.doUnmock("node:fs");
     vi.doUnmock("../src/internal/exitHooks.js");

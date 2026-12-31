@@ -5,11 +5,10 @@ import { Logger, TslogConfigError } from "../src/index.node.js";
 import { Logger as UniversalLogger } from "../src/index.universal.js";
 import type { IMeta, IStackFrame } from "../src/interfaces.js";
 import { isReactNativeEnvironment, resolveDefaultType } from "../src/internal/environment.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 // Runtime fidelity: React Native detection, real hostname resolution, the contextStorage injection
 // seam (Cloudflare Workers), and NO_COLOR yielding uncolored pretty instead of JSON on a TTY.
-
-const globalAny = globalThis as Record<string, unknown>;
 
 function withStubbedGlobals(run: () => void): void {
   const saved: Record<string, unknown> = {
@@ -210,7 +209,7 @@ describe("hostname resolution via process.getBuiltinModule('node:os')", () => {
     expect(getEnvironmentHostname({ env: {} }, { hostname: () => "deno-host" }, undefined, { hostname: "loc-host" })).toBe("deno-host");
   });
 
-  test("the node runtime meta carries the OS hostname instead of 'unknown'", () => {
+  test.skipIf(isBun)("the node runtime meta carries the OS hostname instead of 'unknown'", () => {
     withStubbedGlobals(() => {
       delete globalAny.window;
       delete globalAny.document;

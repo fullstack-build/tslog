@@ -183,7 +183,7 @@ describe("custom level methods", () => {
         ...capture,
         // "constructor" passes validateCustomLevel but collides with the class constructor member.
         customLevels: { constructor: 9 },
-        bindings: { message: "hijack", kept: "yes" },
+        bindings: { message: "hijack", level: "gold", kept: "yes" },
       });
       // No method was installed over the class constructor; the level still logs via log(id, name, ...).
       expect(typeof (logger as unknown as { constructor: unknown }).constructor).toBe("function");
@@ -196,6 +196,47 @@ describe("custom level methods", () => {
       warnSpy.mockRestore();
       if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = savedNodeEnv;
+    }
+  });
+
+  test("bindings that the JSON line replaces with its own head keys warn in development", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warnings = () => warnSpy.mock.calls.map((call) => String(call[0])).filter((message) => message.includes("binding"));
+    try {
+      const logger = new Logger({ type: "hidden", ...capture, bindings: { level: "gold", levelId: 9, time: "09:30", kept: "yes" } });
+      expect(warnings()).toEqual([
+        'tslog: binding "level" does not appear in JSON output: the line\'s own "level" wins — rename the binding, or the line\'s key in the json settings.',
+        'tslog: binding "levelId" does not appear in JSON output: the line\'s own "levelId" wins — rename the binding, or the line\'s key in the json settings.',
+        'tslog: binding "time" does not appear in JSON output: the line\'s own "time" wins — rename the binding, or the line\'s key in the json settings.',
+      ]);
+      // The warning is all that changes: the line keeps its canonical values and transports still get the fields.
+      const record = logger.info("message") as unknown as Record<string, unknown>;
+      expect(record).toMatchObject({ level: "gold", levelId: 9, time: "09:30", kept: "yes" });
+      expect(JSON.parse(jsonLine(record, logger))).toMatchObject({ level: "INFO", levelId: 3, kept: "yes" });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test("a binding only warns when the JSON line really writes a head key of that name", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const logger = new Logger({
+        type: "hidden",
+        ...capture,
+        json: { levelKey: "severity", levelIdKey: "severityId", numericLevel: false, timeKey: "ts", time: false },
+        bindings: { level: "gold", severityId: 9, ts: "09:30" },
+      });
+      expect(JSON.parse(jsonLine(logger.info("message"), logger))).toMatchObject({ severity: "INFO", level: "gold", severityId: 9, ts: "09:30" });
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // The renamed key is the reserved one now. It is reported once, not again for every sub-logger.
+      const renamed = new Logger({ type: "hidden", ...capture, json: { levelKey: "severity" }, bindings: { severity: "high" } });
+      renamed.child({ bindings: { requestId: "r-1" } }).child({ name: "db" });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain('binding "severity" does not appear in JSON output');
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 

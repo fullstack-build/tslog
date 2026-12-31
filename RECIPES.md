@@ -33,6 +33,26 @@ function handleRequest(req) {
 }
 ```
 
+## 2b. Fastify
+
+Pass the logger as `loggerInstance`. Fastify hands its serializers to `child()`, including your own `logSerializers`, and tslog applies them to logged fields and bindings. A request is logged as method, URL and address instead of the raw object with all its headers. Errors keep tslog's own format unless you set an `err` serializer:
+
+```typescript
+import Fastify, { type FastifyBaseLogger } from "fastify";
+import { Logger } from "tslog";
+
+const log = new Logger({ type: "json" });
+const app = Fastify({
+  loggerInstance: log as unknown as FastifyBaseLogger, // Fastify's type also asks for pino's `level` and `silent`
+  // Without this, lines lack the request id and a route's `logLevel` has no effect.
+  childLoggerFactory: (logger, bindings, options) =>
+    logger.child({ bindings, minLevel: options.level }, options.serializers ? options : undefined),
+});
+// → {"message":"incoming request","level":"INFO",…,"reqId":"req-1","req":{"method":"GET","url":"/",…}}
+```
+
+tslog has no `silent` level: a route with `logLevel: "silent"` logs like the others. Use `logLevel: "fatal"` for quiet routes such as health checks.
+
 ## 3. Automatic request correlation with `runInContext` (AsyncLocalStorage)
 
 `runInContext(ctx, fn)` attaches its fields onto every log emitted inside `fn` — across `await`, timers, and nested sub-loggers — without threading ids through your code. Backed by `AsyncLocalStorage`, auto-resolved on Node/Deno/Bun; a graceful no-op in browsers. `getContext()` reads the active fields.
@@ -64,7 +84,7 @@ export default {
 
 ## 4. Redact secrets, PII, and prompts
 
-Mask by key, by dotted path (`*` matches one segment), or by regex — all grouped under `mask`.
+Mask by key, by dotted path (`*` matches one segment), or by regex — all grouped under `mask`. The mask covers log arguments, `bindings`, the default log object, `runInContext` fields and middleware `ctx.meta`; `paths` start at the root of each.
 
 ```ts
 const log = new Logger({
@@ -180,7 +200,7 @@ const detach = log.attachTransport({
 
 ## 7b. Send errors and logs to Sentry
 
-Errors as Sentry issues: the record a transport receives still carries the native `Error` instance (as `nativeError` on the serialized error), so Sentry gets the real exception — full stack and `cause` chain — not a stringified copy. With `mask` configured, `nativeError` is the masked clone: still a real `Error` with the same stack and `cause` chain, so secrets stay out of Sentry too.
+Errors as Sentry issues: the record a transport receives still carries the native `Error` instance (as `nativeError` on the serialized error), so Sentry gets the real exception — full stack and `cause` chain — not a stringified copy. With `mask` configured, `nativeError` is the masked clone: still a real `Error` with the same stack and `cause` chain, so secrets stay out of Sentry too. `nativeError` is not enumerable: read it directly, `JSON.stringify(record)` and spread copies leave it out.
 
 ```ts
 import * as Sentry from "@sentry/node";
@@ -270,11 +290,14 @@ await log.flush(); // drain before shutdown (await using does this automatically
 ```ts
 import { pinoTransport } from "tslog/presets/pino";
 
-const log = new Logger({ type: "hidden" }); // suppress console, let the transport own output
+// hidden: the transport owns the output. capture "off": pino's shape has no code position to pay for
+const log = new Logger({ type: "hidden", stack: { capture: "off" } });
 log.attachTransport(pinoTransport((line) => process.stdout.write(line + "\n")));
 log.info({ userId: 42 }, "user logged in");
 // → {"level":30,"time":1751191872000,"pid":12345,"hostname":"…","msg":"user logged in","userId":42}
-// Errors ship in pino's serializer shape: err: { type, message, stack: "<raw multi-line string>", cause? }
+// Errors, also ones nested in fields, ship in pino's serializer shape: err: { type, message, stack: "<raw multi-line string>", cause? }
+// plus the error's own strings, numbers, booleans and dates (code, status, …). `errors: { fields: "all" }` copies every
+// property like pino does; mask what you don't want in the logs then.
 // (pino-pretty and error trackers parse it as-is; pinoFormat({ errorShape: "tslog" }) keeps frame arrays.)
 ```
 
@@ -288,7 +311,7 @@ POST directly to a collector's `/v1/logs` endpoint.
 import { otlpFormat, otlpBatchBody } from "tslog/otel";
 import { httpTransport } from "tslog/transports/http";
 
-const log = new Logger({ type: "hidden" });
+const log = new Logger({ type: "hidden", stack: { capture: "off" } }); // OTLP output has no code position
 log.attachTransport(
   httpTransport({
     url: "http://collector:4318/v1/logs",
@@ -323,7 +346,12 @@ opts out) — an async flush on `beforeExit` and a synchronous drain on `exit`, 
 `process.exit(0)` or an uncaught exception does not lose the buffered tail. fs errors (disk full,
 permissions) are contained and reported via `onError` (default: one `console.error` per error burst);
 a failed open is retried on the next write. The http transport flushes on `beforeExit` (and
-`pagehide` in browsers) the same way; the worker transport (Node-only) drains on `beforeExit`.
+`pagehide` in browsers) the same way; the worker transport (Node-only) drains on `beforeExit`;
+`process.exit()` loses whatever is still queued, which is everything if the process ends right after
+starting, so `await log.flush()` first.
+
+The safety on `process.exit()` covers the file transport only. JSON lines on stdout can lose their end on `process.exit()` when a
+pipe's reader is slow; see the next recipe.
 
 ## 10b. Graceful shutdown on SIGTERM/SIGINT (app-owned)
 
@@ -346,6 +374,10 @@ process.on("uncaughtException", (error) => {
   void shutdown(1);
 });
 ```
+
+`flush()` hands every JSON line to stdout, but a pipe whose reader has fallen far behind can still drop the
+end on `process.exit()`. When nothing keeps the process alive, set `process.exitCode = code` instead and let
+it finish on its own; then everything is delivered.
 
 Note: disposing a sub-logger (`await using child = log.child(...)`) flushes shared transports but
 only *disposes* transports the child itself attached — a request-scoped child can never terminate

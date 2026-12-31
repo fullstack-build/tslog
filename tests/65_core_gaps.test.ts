@@ -14,8 +14,6 @@ import type { ILogObjMeta, IMeta, ISettings, LogContext, LogFormatter, TLogForma
 // the live Logger rarely walks (custom-formatter pipelines, censor functions, hostile settings) are
 // pinned to real observable output.
 
-const isNode = typeof process !== "undefined" && process.versions?.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 /** A minimal EnvironmentProvider stub implementing only the members the pipeline/masking stages call. */
 function fakeProvider(overrides: Partial<EnvironmentProvider> = {}): EnvironmentProvider {
   const base = {
@@ -1153,7 +1151,7 @@ describe("asyncContext: resolveAsyncLocalStorage", () => {
     expect(resolveAsyncLocalStorage()).toBe(GlobalALS as never);
   });
 
-  test.runIf(isNode)("resolves the node:async_hooks builtin on Node", () => {
+  test("resolves the node:async_hooks builtin", () => {
     // On Node with no global AsyncLocalStorage, the process.getBuiltinModule probe supplies it.
     const ctor = resolveAsyncLocalStorage();
     expect(typeof ctor).toBe("function");

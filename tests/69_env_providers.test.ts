@@ -3,6 +3,7 @@ import { createUniversalEnvironment } from "../src/env/environment.universal.js"
 import { stripAnsi } from "../src/env/shared.js";
 import { Logger } from "../src/index.node.js";
 import type { IMeta, ISettings, IStackFrame } from "../src/interfaces.js";
+import { globalAny } from "./support/globals.js";
 import { captureDefaultJsonLines } from "./support/stdoutCapture.js";
 
 // Coverage-focused suite for the Node and universal EnvironmentProviders. Every test drives a real,
@@ -13,10 +14,6 @@ import { captureDefaultJsonLines } from "./support/stdoutCapture.js";
 // pin genuine wiring differences — the node entry's server-only flavor and lazy core/meta getMeta,
 // and the universal entry's adaptive flavor (CSS `%c` under stubbed browser globals), eager getMeta
 // delegation, and construction-time inspect resolution.
-
-const isNode = typeof process !== "undefined" && process.versions?.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
-const globalAny = globalThis as Record<string, unknown>;
 
 /** Save/restore the globals the universal runtime probe reads, then unstub Vitest stubs. */
 function withStubbedGlobals(run: () => void): void {
@@ -69,7 +66,7 @@ function captureConsoleLog(run: () => void): unknown[][] {
   return calls;
 }
 
-describe.runIf(isNode)("Node EnvironmentProvider", () => {
+describe("Node EnvironmentProvider", () => {
   describe("stack frame resolution", () => {
     test("getErrorTrace parses a real error into structured frames", () => {
       const env = createNodeEnvironment();
@@ -223,7 +220,7 @@ describe.runIf(isNode)("Node EnvironmentProvider", () => {
       const calls = captureConsoleLog(() => {
         const logger = new Logger({ type: "pretty" });
         // A custom-inspect hook that throws makes util.formatWithOptions itself throw, exercising the
-        // catch → stringifyFallback fallback path (a plain throwing getter does not: inspect swallows it).
+        // catch → stringifyInline fallback path (a plain throwing getter does not: inspect swallows it).
         const hostile = {
           [Symbol.for("nodejs.util.inspect.custom")]() {
             throw new Error("inspect trap");
@@ -235,10 +232,9 @@ describe.runIf(isNode)("Node EnvironmentProvider", () => {
       expect(output).toContain("carrier");
     });
 
-    test("stringifyFallback stringifies strings, JSON-able objects and BigInt once inspect has failed", () => {
+    test("stringifyInline stringifies strings, JSON-able objects and BigInt once inspect has failed", () => {
       // A throwing custom-inspect target in the SAME args array forces the fallback map to run over every
-      // arg: a plain string (pass-through), a JSON-serializable object, and a BigInt (JSON.stringify
-      // throws on it, so it degrades to String(10n) === "10").
+      // arg: a plain string (pass-through), a JSON-serializable object, and a BigInt.
       const env = createNodeEnvironment();
       const settings = prettySettings();
       const hostile = {
@@ -247,7 +243,7 @@ describe.runIf(isNode)("Node EnvironmentProvider", () => {
         },
       };
       const line = env.prettyFormatLine(["str", { plain: 1 }, 10n, hostile], undefined, settings);
-      // string passes through; the JSON-able object serializes; the BigInt takes the String() tier.
+      // string passes through; the JSON-able object serializes; the BigInt is printed as a number.
       expect(line).toContain("str");
       expect(line).toContain('"plain":1');
       expect(line).toContain(" 10 ");

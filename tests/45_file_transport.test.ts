@@ -10,10 +10,6 @@ import { fileTransport } from "../src/subpaths/transports/file.js";
 // drains, an async disposer that flushes+closes, lazy (side-effect-free) stream opening, and the
 // rotation-by-composition seam (a supplied `stream`).
 
-// The transport imports node:fs directly, so the whole suite is Node-only (Bun ships node:fs too, but
-// the fd/`writeSync` and stream-error timing below are Node-specific enough to gate on Node).
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 const META = {} as ILogObjMeta;
 
 /** Poll until `predicate()` is true or the deadline passes — avoids racing on async stream events. */
@@ -36,7 +32,7 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-describe.runIf(isNode)("fileTransport", () => {
+describe("fileTransport", () => {
   test("throws when neither path nor stream is supplied", () => {
     expect(() => fileTransport({})).toThrow(TypeError);
   });

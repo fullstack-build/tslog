@@ -18,8 +18,11 @@ import type { ILogObjMeta, IMeta, ISettings, ISettingsParam } from "../interface
 
 /** The subset of the masking engine `BaseLogger` consumes. */
 export interface MaskingLike {
-  /** Mask one log call's argument array, returning the masked (possibly cloned) array. */
-  mask(args: unknown[]): unknown[];
+  /**
+   * Mask one log call's argument array, returning the masked (possibly cloned) array. `keepTraceIds`
+   * exempts valid `trace_id`/`span_id` values from `mask.regex` (never from `keys` or `paths`).
+   */
+  mask(args: unknown[], keepTraceIds?: boolean): unknown[];
 }
 
 /** The predicates the masking engine needs from the runtime (mirrors `MaskingPredicates`). */

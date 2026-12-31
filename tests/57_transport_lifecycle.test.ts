@@ -252,11 +252,7 @@ describe("fileTransport failure containment", () => {
   });
 });
 
-// The subprocess repros spawn `node --import tsx`; under Bun/Deno process.execPath is not Node, so
-// these exit-semantics tests run on the Node suite only (the behavior under test is Node-specific).
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
-describe.runIf(isNode)("process exit integration", () => {
+describe("process exit integration", () => {
   test("process.exit() does not lose the buffered file-transport tail (exit hook drains)", () => {
     const dir = tmpDir();
     const target = join(dir, "exit.log");

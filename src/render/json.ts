@@ -1,5 +1,8 @@
-import { getBoundFieldsHint, getSpreadShapeHint } from "../core/logObj.js";
+import { getBoundFieldsHint, getSpreadShapeHint, serializeNestedError } from "../core/logObj.js";
 import type { IErrorObject, ILogObjMeta, IMeta, ISettings } from "../interfaces.js";
+import { isErrorObject, keepNativeError, printableError } from "../internal/errorFields.js";
+import { isRealError } from "../internal/errorUtils.js";
+import { type ErrorMapper, jsonStringifySafe } from "../internal/jsonStringifySafe.js";
 
 /**
  * `render/json.ts` — the flat, fields-first JSON formatter (M2.1 / M2.2).
@@ -57,9 +60,6 @@ import type { IErrorObject, ILogObjMeta, IMeta, ISettings } from "../interfaces.
 /** Schema version embedded as `_logMeta.v` so downstream consumers can branch on the log shape (E8). */
 export const JSON_SCHEMA_VERSION = 5 as const;
 
-/** Internal marker key used by errors carried inside an {@link IErrorObject}; never emitted verbatim. */
-const ERROR_NATIVE_KEY = "nativeError";
-
 /** Left-pad a 0..99 integer to two digits ("7" → "07"); used by {@link toIsoString}. */
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
@@ -114,11 +114,11 @@ export function toFlatJsonObject<LogObj>(record: LogObj & ILogObjMeta, settings:
 interface BuildFlatResult {
   flat: Record<string, unknown>;
   /**
-   * True once a value native `JSON.stringify` can't faithfully represent was seen (a `bigint`, an explicit
+   * Records whether a value native `JSON.stringify` can't faithfully represent was seen (a `bigint`, an explicit
    * `undefined`, or a native `Error`). Circular references are NOT counted: deepSortKeys already replaced
    * them with `"[Circular]"`, so the sorted copy native stringify receives is cycle-free.
    */
-  awkward: boolean;
+  awkward: AwkFlag;
   /** False when we did NOT (or could not) deep-scan for awkwardness, so the caller must scan the result. */
   scanned: boolean;
 }
@@ -138,7 +138,7 @@ function buildFlat<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<Log
   const recordKeys = Object.keys(recordObj);
   // Awkwardness is tracked only when `stable` (we already deep-walk every value to sort it). Reused across
   // the whole build so one shared flag covers message + fields + meta.
-  const awk: AwkFlag = { hit: false };
+  const awk: AwkFlag = { hit: false, toJSON: false };
   // Compute the timestamp ISO string ONCE; reused for both the top-level `time` and `_logMeta.date` so we never
   // pay the (surprisingly costly) date formatting twice for one log. `toIsoString` is a fast hand-rolled
   // equivalent of `Date#toISOString`, byte-identical but ~3-4x cheaper.
@@ -146,11 +146,11 @@ function buildFlat<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<Log
 
   // A lone logged Error (`logger.error(err)`) is spread by `toLogObj` directly onto the record, so the
   // record ITSELF satisfies the IErrorObject shape (its own nativeError/name/message/stack[/cause] keys).
-  // Detect that whole-record case via the cheap `nativeError instanceof Error` check ON the record (no
+  // Detect that whole-record case via the cheap native-Error check of `nativeError` ON the record (no
   // allocation): if the record carries a native Error handle it is the spread-error case. We then confirm
   // the rest of the IErrorObject shape (name/stack) to avoid misreading a user field literally named
   // `nativeError`. Checking up-front keeps the per-key loop below from splitting the error's `cause` apart.
-  const recordIsSpreadError = recordObj[ERROR_NATIVE_KEY] instanceof Error && typeof recordObj.name === "string" && Array.isArray(recordObj.stack);
+  const recordIsSpreadError = isErrorObject(recordObj);
 
   // Fast path: the overwhelmingly common shape is a record with NO leading native Error, whose only keys
   // (besides meta) are a bare message under "0" and/or a handful of plain user fields — no embedded
@@ -230,7 +230,7 @@ function buildFlat<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<Log
       }
     }
     writeMeta(flat, meta, metaProperty, stable, dateIso, awk);
-    return { flat, awkward: awk.hit, scanned: stable };
+    return { flat, awkward: awk, scanned: stable };
   }
 
   // Slow path: spread-error, embedded error, or pino object-then-string. Materialize the split as before.
@@ -339,15 +339,15 @@ function buildFlat<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<Log
   }
 
   if (errors.length > 0) {
-    const serializedErrors = stable ? errors.map((error) => deepSortKeys(error)) : errors;
-    flat[json.errorKey] = serializedErrors.length === 1 ? serializedErrors[0] : serializedErrors;
+    // Still in serialized form: the serializer turns them into their JSON form like any error in a field.
+    flat[json.errorKey] = errors.length === 1 ? errors[0] : errors;
   }
 
   writeMeta(flat, meta, metaProperty, stable, dateIso);
 
   // The slow path always carries a native Error (the whole point of taking it), so it is awkward by
   // definition. Mark it unscanned so renderJson runs the safe serializer without a redundant inline flag.
-  return { flat, awkward: true, scanned: false };
+  return { flat, awkward: awk, scanned: false };
 }
 
 /**
@@ -356,7 +356,7 @@ function buildFlat<LogObj>(record: LogObj & ILogObjMeta, settings: ISettings<Log
  * record still carries the field for transports). `levelIdKey` is only reserved while `numericLevel`
  * actually emits it.
  */
-function isReservedHeadKey<LogObj>(key: string, json: ISettings<LogObj>["json"]): boolean {
+export function isReservedHeadKey<LogObj>(key: string, json: ISettings<LogObj>["json"]): boolean {
   // With `json.time: false` nothing canonical is written under timeKey, so a user field of that name
   // passes through instead of being reserved.
   return key === json.levelKey || (json.time !== false && key === json.timeKey) || (json.numericLevel && key === json.levelIdKey);
@@ -475,9 +475,9 @@ export function renderJsonUnplanned<LogObj>(record: LogObj & ILogObjMeta, settin
   // When we did NOT inline-scan (non-stable mode, or the error slow path), defer to `jsonStringifyValue`
   // which runs its own `containsAwkwardValue` check.
   if (scanned) {
-    return awkward ? jsonStringifySafe(flat) : JSON.stringify(flat);
+    return stringifyScanned(flat, awkward, settings);
   }
-  return jsonStringifyValue(flat);
+  return jsonStringifyValue(flat, settings);
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -642,11 +642,11 @@ function planMatchesSettings<LogObj>(plan: JsonLinePlan, settings: ISettings<Log
 }
 
 /** Serialize one user field value; `undefined` means "skip this key" (functions/symbols, like native stringify). */
-function stringifyFieldValue(value: unknown): string | undefined {
+function stringifyFieldValue<LogObj>(value: unknown, settings: ISettings<LogObj>): string | undefined {
   if (value === undefined) {
     return '"[undefined]"';
   }
-  return jsonStringifyValue(value) as string | undefined;
+  return jsonStringifyValue(value, settings) as string | undefined;
 }
 
 /**
@@ -705,7 +705,7 @@ function renderPlannedLine<LogObj>(record: LogObj & ILogObjMeta, settings: ISett
 
   const recordObj = record as Record<string, unknown>;
   // A spread lone Error satisfies the IErrorObject shape on the record itself → slow path.
-  if (recordObj[ERROR_NATIVE_KEY] instanceof Error) {
+  if (isRealError(recordObj.nativeError)) {
     return undefined;
   }
 
@@ -771,7 +771,7 @@ function renderPlannedLine<LogObj>(record: LogObj & ILogObjMeta, settings: ISett
   const iso = toIsoString(meta.date);
   let line = "{";
   if (messageSourceKey !== undefined) {
-    const messageJson = stringifyFieldValue(messageValue);
+    const messageJson = stringifyFieldValue(messageValue, settings);
     if (messageJson !== undefined) {
       line += `${plan.messagePrefix}${messageJson},`;
     }
@@ -798,7 +798,7 @@ function renderPlannedLine<LogObj>(record: LogObj & ILogObjMeta, settings: ISett
     if (isErrorObject(value)) {
       return undefined;
     }
-    const valueJson = stringifyFieldValue(value);
+    const valueJson = stringifyFieldValue(value, settings);
     if (valueJson === undefined) {
       continue;
     }
@@ -819,7 +819,7 @@ function renderPlannedLine<LogObj>(record: LogObj & ILogObjMeta, settings: ISett
       if (isIntegerLikeKey(key)) {
         return undefined;
       }
-      const valueJson = stringifyFieldValue(spreadSource[key]);
+      const valueJson = stringifyFieldValue(spreadSource[key], settings);
       if (valueJson === undefined) {
         continue;
       }
@@ -840,43 +840,51 @@ function renderPlannedLine<LogObj>(record: LogObj & ILogObjMeta, settings: ISett
  * - Circular references are replaced with `"[Circular]"`.
  * - `bigint` is stringified (JSON has no bigint).
  * - `undefined` becomes `"[undefined]"` (matches the v4 replacer so explicit `undefined` fields survive).
- * - `Error` instances (e.g. an {@link IErrorObject}'s `nativeError`) are stripped to `undefined` so they
- *   do not serialize as an empty `{}`; the error's serializable `stack`/`name`/`message` are kept.
+ * - `Error` instances are written like a logged error (`name`, `message`, `stack`, `cause`) instead of an
+ *   empty `{}`, and never through their own `toJSON`. `errors.fields` decides which other properties are added.
  *
  * @param value - the value to serialize (typically the flat object from {@link toFlatJsonObject}).
+ * @param settings - the logger's settings, needed to parse the stack of an Error inside `value`.
  * @returns the JSON string.
  *
  * @example
  * jsonStringifyValue({ a: 10n, b: undefined }); // '{"a":"10","b":"[undefined]"}'
  */
-export function jsonStringifyValue(value: unknown): string {
+export function jsonStringifyValue<LogObj>(value: unknown, settings?: ISettings<LogObj>): string {
   // The replacer-driven path below is correct but slow: V8 invokes the replacer for EVERY key, which on a
   // typical log record costs several times a plain `JSON.stringify`. The vast majority of records contain
   // no `bigint`, no circular reference, and no explicit `undefined` field — for those a plain stringify is
   // both correct and much faster. `containsAwkwardValue` cheaply scans the (already small, already built)
   // flat object once; only when it finds a value the fast path can't represent faithfully do we pay for the
   // safe replacer path. This keeps the hot prod path on native stringify while preserving v5's exact output
-  // (bigint → string, circular → "[Circular]", undefined → "[undefined]", native Error dropped) when needed.
-  if (!containsAwkwardValue(value)) {
-    return JSON.stringify(value);
-  }
-  return jsonStringifySafe(value);
+  // (bigint → string, circular → "[Circular]", undefined → "[undefined]", native Error serialized) when needed.
+  const found: AwkFlag = { hit: false, toJSON: false };
+  found.hit = containsAwkwardValue(value, found);
+  return stringifyScanned(value, found, settings);
+}
+
+/** Pick the serializer for a value that was scanned: native when possible, see {@link AwkFlag}. */
+function stringifyScanned<LogObj>(value: unknown, found: AwkFlag, settings: ISettings<LogObj> | undefined): string {
+  // The result of a `toJSON` is only known while stringifying, and it may contain an error. Everything else about
+  // such a line stays as native stringify writes it, so `undefined` is dropped.
+  return found.hit || found.toJSON ? jsonStringifySafe(value, errorMapper(settings), found.hit) : JSON.stringify(value);
 }
 
 /**
  * Cheaply decide whether `value` holds anything native `JSON.stringify` would mishandle for our contract:
  * a `bigint` (throws), an explicit `undefined` own-value (silently dropped, but v5 emits `"[undefined]"`),
  * a native `Error` (would serialize as `{}`), or a circular reference (throws). Walks own-enumerable keys
- * with a `WeakSet` cycle guard and bails out (returns true) the instant it finds one.
+ * with a `WeakSet` cycle guard and bails out (returns true) the instant it finds one. An object with its own
+ * `toJSON` is only noted in `found`.
  */
-function containsAwkwardValue(value: unknown, ancestors: WeakSet<object> = new WeakSet()): boolean {
+function containsAwkwardValue(value: unknown, found: AwkFlag, ancestors: WeakSet<object> = new WeakSet()): boolean {
   if (typeof value === "bigint" || value === undefined) {
     return true;
   }
   if (value === null || typeof value !== "object") {
     return false;
   }
-  if (value instanceof Error) {
+  if (isRealError(value) || isErrorObject(value)) {
     return true;
   }
   // Ancestor-chain detection: only a value that contains ITSELF is a true cycle. A node is removed
@@ -888,10 +896,13 @@ function containsAwkwardValue(value: unknown, ancestors: WeakSet<object> = new W
   if (value instanceof Date) {
     return false; // Date stringifies fine (toJSON)
   }
+  if (hasToJSON(value)) {
+    found.toJSON = true;
+  }
   ancestors.add(value);
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      if (containsAwkwardValue(value[i], ancestors)) {
+      if (containsAwkwardValue(value[i], found, ancestors)) {
         return true;
       }
     }
@@ -899,7 +910,7 @@ function containsAwkwardValue(value: unknown, ancestors: WeakSet<object> = new W
     return false;
   }
   for (const key of Object.keys(value)) {
-    if (containsAwkwardValue((value as Record<string, unknown>)[key], ancestors)) {
+    if (containsAwkwardValue((value as Record<string, unknown>)[key], found, ancestors)) {
       return true;
     }
   }
@@ -907,35 +918,12 @@ function containsAwkwardValue(value: unknown, ancestors: WeakSet<object> = new W
   return false;
 }
 
-/** The robust serializer: handles bigint, circular refs, undefined, and native Error. Used only as a fallback. */
-function jsonStringifySafe(value: unknown): string {
-  // Ancestor-stack circular detection (mirrors containsAwkwardValue): pop back to the current holder,
-  // then a value that is its own ancestor is a true cycle — shared sibling references serialize fully.
-  const ancestors: object[] = [];
-  const replacer = function (this: unknown, _key: string, val: unknown): unknown {
-    if (typeof val === "bigint") {
-      return `${val}`;
-    }
-    if (typeof val === "undefined") {
-      return "[undefined]";
-    }
-    if (typeof val === "object" && val !== null) {
-      // Drop native Error instances so they do not serialize as "{}". Carried alongside a serializable
-      // stack/name/message on the IErrorObject, the native handle adds nothing JSON-safe.
-      if (val instanceof Error) {
-        return undefined;
-      }
-      while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-        ancestors.pop();
-      }
-      if (ancestors.includes(val)) {
-        return "[Circular]";
-      }
-      ancestors.push(val);
-    }
-    return val;
+/** The JSON form of any error, native or already serialized, with the fields `errors.fields` allows. Key-sorted in stable mode. */
+function errorMapper<LogObj>(settings: ISettings<LogObj> | undefined): ErrorMapper {
+  return (error) => {
+    const serialized = printableError(serializeNestedError(error, settings), settings?.errors?.fields);
+    return settings?.json.stableKeyOrder ? (deepSortKeys(serialized) as object) : serialized;
   };
-  return JSON.stringify(value, replacer);
 }
 
 /**
@@ -946,6 +934,13 @@ function jsonStringifySafe(value: unknown): string {
  */
 interface AwkFlag {
   hit: boolean;
+  /** An object with a `toJSON` method was seen: what that returns is unknown and could contain an error. */
+  toJSON: boolean;
+}
+
+/** Whether `value` decides itself what is written for it. The built-in ones that never return an error are left out. */
+function hasToJSON(value: object): boolean {
+  return typeof (value as { toJSON?: unknown }).toJSON === "function" && !(value instanceof URL) && !ArrayBuffer.isView(value);
 }
 
 /**
@@ -970,12 +965,16 @@ function deepSortKeys(value: unknown, awk?: AwkFlag, seen: WeakSet<object> = new
   if (seen.has(value)) {
     return "[Circular]";
   }
-  if (!isPlainObject(value) && !Array.isArray(value)) {
-    // Date passes through fine; a native Error would serialize as "{}" under native stringify, so flag it.
-    if (awk !== undefined && value instanceof Error) {
+  if ((!isPlainObject(value) && !Array.isArray(value)) || isErrorObject(value)) {
+    // Passed through by reference, so its contents were not walked: scan them for anything native stringify
+    // would mishandle (an Error itself, or one held by a class instance, would serialize as "{}").
+    if (awk !== undefined && containsAwkwardValue(value, awk)) {
       awk.hit = true;
     }
     return value;
+  }
+  if (awk !== undefined && hasToJSON(value)) {
+    awk.toJSON = true;
   }
   seen.add(value);
   if (Array.isArray(value)) {
@@ -1003,19 +1002,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/**
- * Heuristically recognize a serialized {@link IErrorObject} produced by `core/logObj.ts#toErrorObject`
- * (it carries a `nativeError` Error plus `name`/`message`/`stack`). Plain user objects never match.
- */
-function isErrorObject(value: unknown): value is IErrorObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return candidate[ERROR_NATIVE_KEY] instanceof Error && typeof candidate.name === "string" && Array.isArray(candidate.stack);
-}
-
-/** Return a shallow copy of `record` without its meta property — used to test the record's own shape. */
+/** Return a shallow copy of `record` without its meta property. A hidden `nativeError` is kept. */
 function stripMeta(record: object, metaProperty: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(record)) {
@@ -1023,5 +1010,5 @@ function stripMeta(record: object, metaProperty: string): Record<string, unknown
       out[key] = (record as Record<string, unknown>)[key];
     }
   }
-  return out;
+  return keepNativeError(record, out);
 }

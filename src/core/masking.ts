@@ -1,4 +1,6 @@
 import type { ISettings } from "../interfaces.js";
+import { isErrorObject, setNativeError } from "../internal/errorFields.js";
+import { restoreInstances } from "../internal/restoreInstances.js";
 import { urlToObject } from "../urlToObj.js";
 
 /**
@@ -75,6 +77,10 @@ interface MaskContext {
    * (`mask.keys`/`mask.regex` still apply inside).
    */
   pathsSuspended: number;
+  /** Leave valid trace-context ids alone when only `mask.regex` would hit them (see {@link isTraceContextId}). */
+  keepTraceIds?: boolean;
+  /** What a censor function returned. */
+  censored?: Set<unknown>;
 }
 
 interface MaskKeysCache {
@@ -85,6 +91,18 @@ interface MaskKeysCache {
   normalized: (string | number)[];
   /** A `String(k).join("|")` fingerprint so an in-place mutation of `source` still invalidates the cache. */
   signature: string;
+}
+
+/** Properties that `source` hides from enumeration stay hidden in its masked copy. */
+function keepHidden(source: object, clone: object): void {
+  if (Object.keys(source).length === Object.getOwnPropertyNames(source).length) {
+    return;
+  }
+  for (const key of Object.getOwnPropertyNames(clone)) {
+    if (Object.getOwnPropertyDescriptor(source, key)?.enumerable === false) {
+      Object.defineProperty(clone, key, { enumerable: false });
+    }
+  }
 }
 
 /**
@@ -124,8 +142,12 @@ export class MaskingEngine<LogObj> {
    * own properties are non-enumerable) — the old deep normalization walk cost every log a full traversal
    * for a feature almost no log used. Nested URLs render fine without it: `JSON.stringify` emits the href
    * via `URL#toJSON`, and Node's `util.inspect` prints URLs natively in pretty mode.
+   *
+   * `keepTraceIds` is set for fields that accompany every log (context, middleware meta, default LogObj):
+   * a regex for long tokens also matches a trace id, and masking that would silently break correlation. Class
+   * instances in these fields stay usable for transports unless the mask changed something in them.
    */
-  public mask(args: unknown[]): unknown[] {
+  public mask(args: unknown[], keepTraceIds = false): unknown[] {
     const hasKeys = this.settings.mask.keys != null && this.settings.mask.keys.length > 0;
     const hasRegex = this.settings.mask.regex != null && this.settings.mask.regex.length > 0;
     const compiledPaths = this.getMaskPaths();
@@ -140,11 +162,17 @@ export class MaskingEngine<LogObj> {
     }
 
     const ctx = this.createContext(compiledPaths);
+    ctx.keepTraceIds = keepTraceIds;
+    ctx.censored = new Set();
     // Each top-level argument is the root of its own path (`""` so its own children are "<key>").
     // Top-level URLs are expanded to plain objects BEFORE the walk (mirroring the fast path above), so
     // `mask.regex` still applies to their href/query strings; nested URLs pass through untouched on
     // both paths and serialize via `URL#toJSON` — one consistent representation regardless of config.
-    return args?.map((arg) => this.recurse(arg instanceof URL ? urlToObject(arg) : arg, ctx));
+    const masked = args?.map((arg) => this.recurse(arg instanceof URL ? urlToObject(arg) : arg, ctx));
+    if (keepTraceIds) {
+      restoreInstances(args, masked, ctx.censored);
+    }
+    return masked;
   }
 
   /**
@@ -346,7 +374,9 @@ export class MaskingEngine<LogObj> {
   private censorValue(value: unknown, ctx: MaskContext): unknown {
     const censor = this.settings.mask?.censor;
     if (typeof censor === "function") {
-      return censor(value, ctx.segmentStack.join("."));
+      const result = censor(value, ctx.segmentStack.join("."));
+      ctx.censored?.add(result);
+      return result;
     }
     if (censor === "hash") {
       return this.hashToken(value);
@@ -366,6 +396,10 @@ export class MaskingEngine<LogObj> {
    */
   private hashToken(value: unknown): string {
     const label = this.settings.mask.hashLabel || "hash";
+    // The fields of a serialized error can be masked twice, see recurseNativeError. The token must stay the same.
+    if (typeof value === "string" && value.startsWith(`[${label}:`) && /^:[0-9a-f]{8}\]$/.test(value.slice(label.length + 1))) {
+      return value;
+    }
     return `[${label}:${fnv1aHex(stringifyForHash(value))}]`;
   }
 
@@ -512,6 +546,10 @@ export class MaskingEngine<LogObj> {
             return o;
           }
 
+          if (prop === "nativeError" && isErrorObject(source)) {
+            setNativeError(o, this.recurseNativeError(source, ctx));
+            return o;
+          }
           if (hasPaths) {
             ctx.segmentStack.push(prop);
             try {
@@ -539,6 +577,7 @@ export class MaskingEngine<LogObj> {
           o[prop] = this.recurseProperty(source, prop, ctx);
           return o;
         }, baseObject);
+        keepHidden(source, clone);
         this.maskToJSON(source, clone, ctx);
         return clone as T;
       } finally {
@@ -613,10 +652,28 @@ export class MaskingEngine<LogObj> {
     return normalized;
   }
 
+  /**
+   * The native error inside a serialized one. Its fields are printed as fields of the serialized error, so
+   * `mask.paths` finds them there. A path that names `nativeError`, or has a `*` there, still works.
+   */
+  private recurseNativeError(source: object, ctx: MaskContext): unknown {
+    const masked = this.recurseProperty(source, "nativeError", ctx);
+    if (!ctx.paths.some(({ segments }) => segments.some((segment) => segment === "nativeError" || segment === "*"))) {
+      return masked;
+    }
+    ctx.segmentStack.push("nativeError");
+    try {
+      return this.matchesPath(ctx) ? this.censorValue(masked, ctx) : this.recurse(masked, ctx);
+    } finally {
+      ctx.segmentStack.pop();
+    }
+  }
+
   /** Read and recurse into a single own property, treating a throwing getter/trap as `null` (v4 behavior). */
   private recurseProperty(source: object, prop: string, ctx: MaskContext): unknown {
     try {
-      return this.recurse((source as Record<string, unknown>)[prop], ctx);
+      const value = (source as Record<string, unknown>)[prop];
+      return ctx.keepTraceIds && isTraceContextId(prop, value) ? value : this.recurse(value, ctx);
     } catch {
       return null;
     }
@@ -675,6 +732,8 @@ export class MaskingEngine<LogObj> {
         let removed = false;
         if (!builtIn && ctx.keySet.has(caseInsensitive ? prop.toLowerCase() : prop)) {
           masked = this.settings.mask.censor === "hash" ? this.hashToken(safeRead(source, prop)) : this.settings.mask.placeholder;
+        } else if (prop === "nativeError" && isErrorObject(source)) {
+          masked = this.recurseNativeError(source, ctx);
         } else {
           if (hasPaths) {
             ctx.segmentStack.push(prop);
@@ -739,6 +798,11 @@ export class MaskingEngine<LogObj> {
     }
     return this.maskString(stack.slice(0, headerEnd), ctx) + stack.slice(headerEnd);
   }
+}
+
+/** Whether `value` is a well-formed W3C trace-context id stored under its conventional field name. */
+function isTraceContextId(prop: string, value: unknown): boolean {
+  return typeof value === "string" && ((prop === "trace_id" && /^[\da-f]{32}$/i.test(value)) || (prop === "span_id" && /^[\da-f]{16}$/i.test(value)));
 }
 
 /** Read `source[prop]` without throwing. A getter or Proxy trap that throws yields `undefined`. */
