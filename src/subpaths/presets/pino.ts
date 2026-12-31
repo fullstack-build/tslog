@@ -1,4 +1,7 @@
-import type { IErrorObject, ILogObjMeta, IMeta, ISettings, LogFormatter, Transport } from "../../interfaces.js";
+import { serializeNestedError } from "../../core/logObj.js";
+import type { IErrorObject, ILogObjMeta, IMeta, ISettings, LogFormatter, TErrorFields, Transport } from "../../interfaces.js";
+import { containedErrors, errorFields, isErrorObject, printableError } from "../../internal/errorFields.js";
+import { jsonStringifySafe } from "../../internal/jsonStringifySafe.js";
 import { toFlatJsonObject } from "../../render/json.js";
 
 /**
@@ -188,17 +191,8 @@ export interface PinoErrorObject {
    * serialized error; a hand-built non-error cause value passes through verbatim.
    */
   cause?: unknown;
-  /** Extra enumerable own properties of the error (e.g. `code`), copied like pino's serializer does. */
+  /** Own properties of the error (e.g. `code`) that the logger's `errors.fields` setting allows. */
   [key: string]: unknown;
-}
-
-/** Recognize tslog's serialized {@link IErrorObject} (carries the native handle + parsed frames). */
-function isTslogErrorObject(value: unknown): value is IErrorObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return candidate.nativeError instanceof Error && typeof candidate.name === "string" && Array.isArray(candidate.stack);
 }
 
 /** The raw stack STRING for pino consumers: the native `Error#stack` when readable, else rebuilt from frames. */
@@ -230,10 +224,11 @@ function pinoStackString(error: IErrorObject): string | undefined {
 
 /**
  * Re-shape a tslog {@link IErrorObject} into pino's serializer output (see {@link PinoErrorObject}):
- * `type` from the error's class, `stack` as the raw string, extra enumerable own properties copied,
- * and the `cause` chain recursed. Total: hostile getters skip that property, never throw.
+ * `type` from the error's class, `stack` as the raw string, the own properties that `fields` allows (the
+ * logger's `errors.fields` setting), and the `cause` chain recursed. The `errors` of an AggregateError are
+ * named `aggregateErrors`, as pino does. Total: hostile getters skip that property, never throw.
  */
-export function toPinoError(error: IErrorObject, depth = 0): PinoErrorObject {
+export function toPinoError(error: IErrorObject, depth = 0, fields: TErrorFields = "primitive"): PinoErrorObject {
   const native = error.nativeError;
   // pino's `type` is the constructor name; the serialized `name` is the fallback for error-likes.
   let type = error.name !== "" ? error.name : "Error";
@@ -251,20 +246,14 @@ export function toPinoError(error: IErrorObject, depth = 0): PinoErrorObject {
     out.stack = stack;
   }
   if (native != null) {
-    let keys: string[] = [];
-    try {
-      keys = Object.keys(native);
-    } catch {
-      // hostile ownKeys trap — skip the extras, keep type/message/stack
+    // A name assigned to the error can differ from its class.
+    if (Object.prototype.propertyIsEnumerable.call(native, "name")) {
+      out.name = error.name;
     }
-    for (const key of keys) {
-      if (key === "__proto__" || key === "cause" || Object.hasOwn(out, key)) {
-        continue;
-      }
-      try {
-        out[key] = (native as unknown as Record<string, unknown>)[key];
-      } catch {
-        // a throwing getter skips that property, keeps the rest
+    for (const [key, value] of Object.entries(errorFields(native, fields))) {
+      const name = key === "errors" && containedErrors(value).length > 0 ? "aggregateErrors" : key;
+      if (!Object.hasOwn(out, name)) {
+        out[name] = value;
       }
     }
   }
@@ -273,14 +262,9 @@ export function toPinoError(error: IErrorObject, depth = 0): PinoErrorObject {
   // of ANY shape (the pipeline normalizes real causes, hand-built ones arrive verbatim) — only
   // recurse into genuine serialized errors and pass anything else through untouched.
   if (error.cause != null && depth < 8) {
-    out.cause = isTslogErrorObject(error.cause) ? toPinoError(error.cause, depth + 1) : error.cause;
+    out.cause = isErrorObject(error.cause) ? toPinoError(error.cause, depth + 1, fields) : error.cause;
   }
   return out;
-}
-
-/** Apply {@link toPinoError} when the value really is a serialized tslog error; pass anything else through. */
-function reshapeError(value: unknown): unknown {
-  return isTslogErrorObject(value) ? toPinoError(value) : value;
 }
 
 /**
@@ -318,7 +302,6 @@ export function pinoFormat<LogObj>(opts?: PinoFormatOptions): LogFormatter<LogOb
     const tslogErrorKey = settings.json.errorKey;
 
     const message = flat[tslogMessageKey];
-    const errorValue = flat[tslogErrorKey] as IErrorObject | IErrorObject[] | undefined;
     const hasMessage = Object.hasOwn(flat, tslogMessageKey);
     const hasError = Object.hasOwn(flat, tslogErrorKey);
 
@@ -359,11 +342,15 @@ export function pinoFormat<LogObj>(opts?: PinoFormatOptions): LogFormatter<LogOb
     }
 
     if (hasError) {
-      out[resolved.errorKey] =
-        resolved.errorShape === "tslog" ? errorValue : Array.isArray(errorValue) ? errorValue.map(reshapeError) : reshapeError(errorValue);
+      out[resolved.errorKey] = flat[tslogErrorKey];
     }
 
-    return safeStringify(out);
+    // An error inside a user field gets the same shape as one under errorKey.
+    const fields = settings.errors?.fields;
+    return jsonStringifySafe(out, (error) => {
+      const serialized = serializeNestedError(error, settings);
+      return resolved.errorShape === "tslog" ? printableError(serialized, fields) : toPinoError(serialized, 0, fields);
+    });
   };
 }
 
@@ -389,30 +376,4 @@ export function pinoTransport<LogObj>(sink: (line: string) => void, opts?: PinoF
       sink(line);
     },
   };
-}
-
-/**
- * Circular-/bigint-/undefined-safe JSON stringify mirroring tslog's core JSON renderer, so a pino line
- * never throws on a circular field and native `Error` handles do not serialize as `{}`.
- */
-function safeStringify(value: unknown): string {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, function (this: unknown, _key: string, val: unknown): unknown {
-    if (typeof val === "bigint") {
-      return `${val}`;
-    }
-    if (typeof val === "undefined") {
-      return "[undefined]";
-    }
-    if (typeof val === "object" && val !== null) {
-      if (seen.has(val)) {
-        return "[Circular]";
-      }
-      seen.add(val);
-      if (val instanceof Error) {
-        return undefined;
-      }
-    }
-    return val;
-  });
 }

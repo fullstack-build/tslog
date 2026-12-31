@@ -120,14 +120,39 @@ describe("stdSerializers.err", () => {
     expect(cause.nativeError).toBeInstanceOf(Error);
   });
 
-  test("copies a plain-object cause's own fields onto the normalized cause Error", () => {
-    const wrapped = new Error("outer", { cause: { code: "E_X", detail: "extra" } });
-    const cause = (err(wrapped) as Record<string, unknown>).cause as Record<string, unknown>;
-    // toError(objectCause) JSON-stringifies for the message and Object.assigns the fields onto the Error.
-    expect(cause.message).toBe(JSON.stringify({ code: "E_X", detail: "extra" }));
-    const native = cause.nativeError as Record<string, unknown>;
-    expect(native.code).toBe("E_X");
-    expect(native.detail).toBe("extra");
+  test("keeps a plain-object cause as data, so the mask can still find its fields", () => {
+    const cause = (value: unknown): unknown => (err(new Error("outer", { cause: value })) as Record<string, unknown>).cause;
+    expect(cause({ code: "E_X", list: [{ detail: "extra" }] })).toEqual({ code: "E_X", list: [{ detail: "extra" }] });
+    const map = new Map([["a", 1]]);
+    expect(cause(map)).toBe(map);
+    const loop: Record<string, unknown> = { id: 1 };
+    loop.self = loop;
+    const copy = cause(loop) as Record<string, unknown>;
+    expect(copy.self).toBe(copy);
+    const hostile = {
+      id: 1,
+      get broken() {
+        throw new Error("no");
+      },
+    };
+    expect(cause(hostile)).toEqual({ id: 1 });
+  });
+
+  test("serializes the errors inside a plain-object cause", () => {
+    const inner = new Error("inner");
+    const outer: Error = new Error("outer", { cause: { inner } });
+    inner.cause = { outer };
+    const cause = (err(outer) as Record<string, unknown>).cause as Record<string, any>;
+    expect(cause.inner).toMatchObject({ message: "inner", cause: { outer: { name: "Error", message: "outer" } } });
+    expect(cause.inner.nativeError).toBe(inner);
+  });
+
+  test("does not overflow the stack on a deeply nested cause", () => {
+    let cause: object = {};
+    for (let i = 0; i < 20_000; i++) {
+      cause = { cause };
+    }
+    expect((err(new Error("outer", { cause })) as Record<string, unknown>).cause).toHaveProperty("cause.cause");
   });
 
   test("stops following the cause chain at MAX_ERROR_CAUSE_DEPTH (5 levels)", () => {

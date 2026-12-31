@@ -12,6 +12,7 @@ There are no flat settings keys. Configuration is organized into groups passed t
 - `pretty: { enabled, template, errorTemplate, style, timeZone, styles, levelMethod, inspectOptions, ... }`.
 - `stack: { capture: "off" | "lazy" | "auto" | "full", internalFramePatterns }`.
 - `meta: { property, attachContext }`.
+- `errors: { fields }` — which own properties of an error are printed (`"primitive"` default, `"all"`, a list of names, `false`), one rule for every output.
 
 New runtime surface: `getSubLogger`/`child` (aliases), `runInContext`/`getContext` (AsyncLocalStorage correlation), `attachTransport`, `use` (middleware), `flush`, `addLevel`, `isLevelEnabled`, `[Symbol.asyncDispose]`/`[Symbol.dispose]`, `Logger.fromEnv`, and the `defineConfig` helper. Presets ship as subpaths: `tslog/presets/pino`, `tslog/otel`, `tslog/presets/genai`; transports as `tslog/transports/{file,http,ringbuffer}`.
 
@@ -34,7 +35,7 @@ npm run test:e2e-apps # Framework E2E: real Next.js (Turbopack) + TanStack Start
 
 ## Build System
 
-- **ESM-only.** There is no CJS build and no `require("tslog")` — v5 dropped dual publishing.
+- **ESM-only.** There is no CJS build — v5 dropped dual publishing. `require("tslog")` works only where Node can load ES modules (22.12+).
 - **tsc** from `typescript` 7 (the native compiler) emits the ESM output (`dist/esm/`) and the declaration files (`dist/types/`).
 - `typescript` 7 has no JS compiler API, so a second install, `typescript-6` (`npm:typescript@6`), serves the bundler-compatibility tests: ts-loader gets `compiler: "typescript-6"`, and `vitest.config.ts` aliases `typescript` → `typescript-6` for the inlined `@rollup/plugin-typescript`.
 - **esbuild** (`build.js`) bundles the browser IIFE (`dist/browser/index.js`, global `tslog`) from `src/index.browser.ts`.
@@ -98,6 +99,7 @@ src/
 │   ├── meta.ts               # _logMeta assembly
 │   ├── levels.ts             # DefaultLogLevels + custom levels
 │   ├── transports.ts         # Transport registry + isolation
+│   ├── childSerializers.ts   # pino-style child({}, { serializers }), as Fastify calls it
 │   ├── asyncContext.ts       # runInContext / getContext (AsyncLocalStorage)
 │   ├── fromEnv.ts            # Logger.fromEnv (TSLOG_LEVEL/TYPE/NAME)
 │   ├── levelPersistence.ts   # persistLevel (browser localStorage)
@@ -117,6 +119,9 @@ src/
 ├── internal/                 # Small shared helpers
 │   ├── environment.ts        # Runtime detection, TTY/color probing, resolveDefaultType
 │   ├── errorUtils.ts         # Error introspection helpers
+│   ├── errorCauses.ts         # `cause` chain, non-Error causes included
+│   ├── jsonStringifySafe.ts   # Error-aware, circular-safe stringify
+│   ├── errorFields.ts        # The errors.fields rule + hidden nativeError handling
 │   ├── exitHooks.ts          # Process/page exit flushing for transports
 │   ├── jsonStringifyRecursive.ts # Circular-safe JSON stringify
 │   ├── metaFormatting.ts     # Pretty meta template rendering

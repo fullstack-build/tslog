@@ -9,8 +9,6 @@ import type { ExitHook } from "../src/internal/exitHooks.js";
 // end-to-end but don't count toward coverage; here we capture the handlers the module registers on
 // `process` and invoke them BY HAND, and we drive the sink's exit-time fs.writeSync loop directly.
 
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 /**
  * Load a fresh copy of exitHooks with `process.on` spied, so we can capture the exact `beforeExit`
  * and `exit` listeners the module installs on first registration and call them ourselves. The module
@@ -34,7 +32,7 @@ async function freshExitHooks(): Promise<{
   return { registerExitHook: mod.registerExitHook, handlers, onSpy };
 }
 
-describe.runIf(isNode)("exitHooks: process listeners", () => {
+describe("exitHooks: process listeners", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -155,7 +153,7 @@ describe.runIf(isNode)("exitHooks: process listeners", () => {
   });
 });
 
-describe.runIf(isNode)("exitHooks: browser and no-signal runtimes", () => {
+describe("exitHooks: browser and no-signal runtimes", () => {
   const realProcess = globalThis.process;
 
   afterEach(() => {
@@ -318,7 +316,7 @@ async function freshSinkWithExitDrain(): Promise<{
   };
 }
 
-describe.runIf(isNode)("stdoutSink: synchronous exit drain (drainSync)", () => {
+describe("stdoutSink: synchronous exit drain (drainSync)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetModules();
@@ -489,7 +487,7 @@ describe.runIf(isNode)("stdoutSink: synchronous exit drain (drainSync)", () => {
   });
 });
 
-describe.runIf(isNode)("stdoutSink: writeChunk error-guard and console fallback", () => {
+describe("stdoutSink: writeChunk error-guard and console fallback", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetModules();

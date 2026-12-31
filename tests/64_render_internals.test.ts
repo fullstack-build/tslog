@@ -3,10 +3,6 @@ import type { ILogObjMeta } from "../src/interfaces.js";
 import { __linePlanActive, renderJson, renderJsonUnplanned, toFlatJsonObject } from "../src/render/json.js";
 import { styleTokenToAnsi } from "../src/render/styles.js";
 
-// Bun ships process.versions.bun; Node-only probes (module-registry resets around the inspect
-// resolver, process.getBuiltinModule stubbing) are gated on the true Node runtime.
-const isNode = typeof process !== "undefined" && process.versions?.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 type AnyRecord = Record<string, unknown> & ILogObjMeta;
 
 const FIXED = new Date("2026-01-02T03:04:05.678Z");
@@ -143,14 +139,13 @@ describe("render/json: stableKeyOrder awkward-value fast/safe serializer choice 
     expect(JSON.parse(line).present).toBe(1);
   });
 
-  test("a native Error nested in a plain field flips awkward and the native handle is dropped", () => {
+  test("a native Error nested in a plain field flips awkward and is serialized", () => {
     const logger = hidden({ json: { stableKeyOrder: true } });
     const record = logger.info("wrapped", { detail: { boom: new Error("nested") } }) as AnyRecord;
     const line = renderJsonUnplanned(record, logger.settings);
-    // The safe replacer drops the raw Error handle entirely (native stringify would instead have kept
-    // an empty `"boom":{}`), so `detail` serializes as {} with the key gone — proof the awkward scan
-    // flipped the record onto the safe path, without throwing and with the rest of the line intact.
-    expect(JSON.parse(line).detail).toEqual({});
+    // Native stringify would have written an empty `"boom":{}` — the text proves the awkward scan flipped
+    // the record onto the safe path, with the rest of the line intact.
+    expect(JSON.parse(line).detail.boom).toMatchObject({ name: "Error", message: "nested" });
     expect(JSON.parse(line).message).toBe("wrapped");
   });
 });
@@ -280,7 +275,7 @@ describe("render/json: line-plan bail-outs (renderPlannedLine / buildLinePlan)",
 // render/inspect.ts — the native-formatWithOptions resolver (Node-only, node:util plumbing)
 // ---------------------------------------------------------------------------------------------
 
-describe.runIf(isNode)("render/inspect: resolveInspect native probe", () => {
+describe("render/inspect: resolveInspect native probe", () => {
   // The resolver memoizes its probe at module scope, so each scenario re-imports the module fresh
   // (vi.resetModules gives a clean nativeFormatWithOptions) after installing the globals it should see.
   // resetModules also freshens the polyfill module, so grab that instance too for identity comparison.

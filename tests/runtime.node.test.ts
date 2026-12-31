@@ -5,6 +5,7 @@ import { createUniversalEnvironment } from "../src/env/environment.universal.js"
 import { Logger } from "../src/index.js";
 import type { IMeta, ISettings } from "../src/interfaces.js";
 import { registerUniversalRuntimeTests } from "./shared/runtimeHarness.js";
+import { isBun } from "./support/globals.js";
 
 // v5 (BC11): the module-level `loggerEnvironment` singleton and `createLoggerEnvironment()` are gone.
 // The environment is now an injected per-runtime provider. The cwd cache lives inside each provider
@@ -35,7 +36,7 @@ const cwd = process.cwd();
 
 registerUniversalRuntimeTests({
   label: "node",
-  expectedRuntime: "node",
+  expectedRuntime: isBun ? "bun" : "node",
   create: async () => wrapEnvironment(createNodeEnvironment),
   // NOTE: the user frame lives at an absolute path OUTSIDE cwd. This repo's cwd literally ends in
   // "tslog", and v5's default ignore patterns treat any "tslog/src/" path as tslog's own source — so a
@@ -217,6 +218,7 @@ describe("Node runtime specifics", () => {
     const error = new Error("boom");
     Object.defineProperty(error, "context", {
       value: "details",
+      enumerable: true,
       configurable: true,
     });
     Object.defineProperty(error, "getMeta", {
@@ -231,7 +233,7 @@ describe("Node runtime specifics", () => {
     expect(rendered).not.toContain("should be ignored");
   });
 
-  test("resolveRuntimeVersion falls back to alternative environments", () => {
+  test.skipIf(isBun)("resolveRuntimeVersion falls back to alternative environments", () => {
     const originalProcess = (globalThis as { process?: unknown }).process;
     const originalDeno = (globalThis as { Deno?: unknown }).Deno;
     const originalBun = (globalThis as { Bun?: unknown }).Bun;
@@ -261,7 +263,7 @@ describe("Node runtime specifics", () => {
     (globalThis as { Bun?: unknown }).Bun = originalBun;
   });
 
-  test("resolveHostname checks env, Deno, and location sources", () => {
+  test.skipIf(isBun)("resolveHostname checks env, Deno, and location sources", () => {
     const globalAny = globalThis as unknown as {
       process?: { env?: Record<string, string | undefined>; versions?: Record<string, string> };
       Deno?: { env?: { get?: (key: string) => string | undefined }; hostname?: () => string };
@@ -335,7 +337,7 @@ describe("Node runtime specifics", () => {
       },
     } as unknown as Parameters<typeof env.transportFormatted>[4]);
 
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("[object Object]"));
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('{"self":"[Circular]"}'));
 
     consoleSpy.mockRestore();
     console.log = originalConsoleLog;

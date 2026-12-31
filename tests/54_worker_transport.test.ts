@@ -10,8 +10,6 @@ import { type WorkerTransport, workerTransport } from "../src/subpaths/transport
 // fallback) deterministically, which real threads can't. Those load a FRESH copy of worker.ts with
 // `node:worker_threads` (and sometimes `node:fs`) mocked via a reset module registry, so the static
 // import above (used by the real-thread integration tests) is untouched.
-const isNode = process.versions.node != null && (process.versions as Record<string, string | undefined>).bun == null;
-
 // The worker transport runs its destination I/O on a node:worker_threads worker. Each test MUST dispose
 // the transport (terminating its worker) or the process keeps a live handle and Vitest hangs — so every
 // created transport is registered here and disposed in afterEach.
@@ -224,7 +222,7 @@ async function settleUntil(predicate: () => boolean): Promise<void> {
   }
 }
 
-describe.runIf(isNode)("worker transport — main-thread logic (mocked worker_threads)", () => {
+describe("worker transport — main-thread logic (mocked worker_threads)", () => {
   // Each fresh worker.ts copy runs its own installOnce(), adding a beforeExit/exit listener to the
   // shared process. Across ~20 mocked re-imports that trips Node's default 10-listener warning; raise
   // the cap for this suite (restored after) so the harmless duplicates don't spam the test output.

@@ -2,9 +2,9 @@ import { createBrowserEnvironment } from "../src/env/environment.browser.js";
 import { Logger } from "../src/index.js";
 import type { ISettings } from "../src/interfaces.js";
 import { ansiToCssConsoleFormat } from "../src/render/styles.js";
+import { globalAny } from "./support/globals.js";
 
 describe("Browser CSS styling", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {

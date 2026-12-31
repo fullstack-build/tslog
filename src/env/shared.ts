@@ -1,5 +1,8 @@
 import { formatTemplate } from "../formatTemplate.js";
-import type { IMetaStatic, ISettings, IStackFrame } from "../interfaces.js";
+import type { IMetaStatic, ISettings, IStackFrame, TErrorFields } from "../interfaces.js";
+import { containedErrors, errorFields } from "../internal/errorFields.js";
+import { safeErrorString } from "../internal/errorUtils.js";
+import { stringifyInline } from "../internal/jsonStringifySafe.js";
 import { nativeConsoleMethod } from "../internal/nativeConsole.js";
 import { getCleanStackLines } from "./stackTrace.js";
 
@@ -621,50 +624,14 @@ export function formatStackFrames<LogObj>(frames: IStackFrame[], settings: ISett
 }
 
 /**
- * Own properties every engine stamps onto errors as positional metadata (Firefox: fileName/lineNumber/
- * columnNumber; WebKit: line/column/sourceURL). They duplicate what the stack trace already shows, so
- * they are excluded from the message line — without this, `new Error("test")` prints as
- * `http://host/app.js, 3, 14, test` on Firefox and `test, 3, 23, http://host/app.js` on Safari.
+ * Build the message line of an error: its message, then the values of the properties `rule` allows
+ * (`Not Found, 404`). `name` and the contained `errors` have their own place in the error block.
  */
-const ENGINE_POSITION_PROPS = new Set(["fileName", "lineNumber", "columnNumber", "line", "column", "sourceURL"]);
-
-/**
- * Build the human-readable message line for an error by joining its own enumerable, non-function
- * properties (excluding `stack`, `cause`, and engine-stamped position properties). `name` is also
- * excluded: subclasses assign it as an own property (`this.name = "HttpError"`), and it is always
- * rendered separately via the `{{errorName}}` badge — joining it here printed "Not Found, HttpError, 404".
- */
-export function formatErrorMessage(error: Error): string {
-  return Object.getOwnPropertyNames(error)
-    .filter((key) => key !== "stack" && key !== "cause" && key !== "name" && !ENGINE_POSITION_PROPS.has(key))
-    .reduce<string[]>((result, key) => {
-      // Guarded read + stringify: own properties may have been copied from a user-supplied cause
-      // object and can carry hostile getters/toString — skip them rather than crash the pipeline.
-      try {
-        const value = (error as unknown as Record<string, unknown>)[key];
-        if (typeof value === "function") {
-          return result;
-        }
-        result.push(stringifyFallback(value));
-      } catch {
-        // skip this property, keep the rest
-      }
-      return result;
-    }, [])
-    .join(", ");
-}
-
-/** Last-resort value stringifier: pass strings through, JSON-stringify, else `String(value)`. */
-export function stringifyFallback(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
+export function formatErrorMessage(error: Error, rule?: TErrorFields): string {
+  const message = safeErrorString(error, "message", "");
+  const { errors, ...fields } = errorFields(error, rule);
+  const values = containedErrors(errors).length > 0 || errors === undefined ? Object.values(fields) : [...Object.values(fields), errors];
+  return [...(message !== "" ? [message] : []), ...values.map((value) => stringifyInline(value, rule))].join(", ");
 }
 
 /* ------------------------------------------------------------------------------------------------ */

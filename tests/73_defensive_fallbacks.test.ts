@@ -269,7 +269,7 @@ describe("explicit stack.capture 'auto' with type json captures the log position
 });
 
 /* ------------------------------------------------------------------------------------------------ */
-/* env/shared.ts — parseBrowserStackLine's null guard + stringifyFallback's String() catch           */
+/* env/shared.ts — parseBrowserStackLine's null guard + the fallback for a throwing inspect           */
 /* ------------------------------------------------------------------------------------------------ */
 
 describe("env/shared parser and stringify fallbacks", () => {
@@ -278,14 +278,12 @@ describe("env/shared parser and stringify fallbacks", () => {
     expect(parseBrowserStackLine(undefined)).toBeUndefined();
   });
 
-  test("stringifyFallback degrades to String() when both native inspect and JSON.stringify throw", async () => {
+  test("an object is printed as JSON when native inspect throws, BigInt included", async () => {
     // Fresh module instance so resolveInspect probes the NATIVE util.formatWithOptions under Node.
     vi.resetModules();
     const { createUniversalEnvironment } = await import("../src/env/environment.universal.js");
     const provider = createUniversalEnvironment();
-    // One hostile object hits both layers: the custom-inspect hook makes native inspect throw
-    // (formatWithOptionsSafe falls back to args.map(stringifyFallback)), and the BigInt property
-    // makes JSON.stringify throw inside stringifyFallback → String(value).
+    // The custom-inspect hook makes native inspect throw, so formatWithOptionsSafe falls back to stringifyInline.
     const hostile = {
       big: 1n,
       [Symbol.for("nodejs.util.inspect.custom")](): never {
@@ -294,6 +292,6 @@ describe("env/shared parser and stringify fallbacks", () => {
     };
     const settings = normalizeSettings<Record<string, unknown>>({ type: "pretty" });
     const line = provider.prettyFormatLine([hostile], undefined, settings);
-    expect(line).toContain("[object Object]");
+    expect(line).toContain('{"big":"1"}');
   });
 });

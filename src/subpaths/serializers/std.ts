@@ -1,4 +1,7 @@
 import type { IErrorObject, IStackFrame, LogContext, LogMiddleware } from "../../interfaces.js";
+import { toError } from "../../internal/errorCauses.js";
+import { setNativeError } from "../../internal/errorFields.js";
+import { isRealError } from "../../internal/errorUtils.js";
 
 /**
  * Standard, runtime-agnostic value serializers for tslog (`tslog/serializers`).
@@ -110,24 +113,6 @@ function parseStack(stack: unknown): IStackFrame[] {
     .map((line) => ({ method: line.replace(/^at\s+/, "") }));
 }
 
-/** Normalize a non-Error cause into an `Error` so the chain stays uniformly typed. */
-function toError(value: unknown): Error {
-  if (value instanceof Error) {
-    return value;
-  }
-  let message: string;
-  try {
-    message = typeof value === "string" ? value : JSON.stringify(value);
-  } catch {
-    message = String(value);
-  }
-  const error = new Error(message);
-  if (isPlainObject(value)) {
-    Object.assign(error, value);
-  }
-  return error;
-}
-
 /**
  * Convert an `Error` into a serializable {@link IErrorObject}, following `error.cause` up to
  * {@link MAX_ERROR_CAUSE_DEPTH} levels. A `seen` set short-circuits self-referential cause chains.
@@ -135,12 +120,14 @@ function toError(value: unknown): Error {
 function toErrorObject(error: Error, depth = 0, seen: Set<unknown> = new Set()): IErrorObject {
   seen.add(error);
 
-  const errorObject: IErrorObject = {
-    nativeError: error,
-    name: error.name ?? "Error",
-    message: error.message ?? "",
-    stack: parseStack((error as { stack?: unknown }).stack),
-  };
+  const errorObject = setNativeError(
+    {
+      name: error.name ?? "Error",
+      message: error.message ?? "",
+      stack: parseStack((error as { stack?: unknown }).stack),
+    },
+    error,
+  ) as IErrorObject;
 
   if (depth >= MAX_ERROR_CAUSE_DEPTH) {
     return errorObject;
@@ -150,10 +137,48 @@ function toErrorObject(error: Error, depth = 0, seen: Set<unknown> = new Set()):
   // a FRESH Error that cannot be in `seen` yet, so the raw-value check is the only one needed.
   const causeValue = (error as { cause?: unknown }).cause;
   if (causeValue != null && !seen.has(causeValue)) {
-    errorObject.cause = toErrorObject(toError(causeValue), depth + 1, seen);
+    errorObject.cause =
+      typeof causeValue !== "object" || isError(causeValue)
+        ? toErrorObject(toError(causeValue), depth + 1, seen)
+        : (toCauseData(causeValue, depth + 1, seen) as IErrorObject);
   }
 
   return errorObject;
+}
+
+/** Plain data nested deeper than this is passed on as it is. */
+const MAX_DATA_DEPTH = 100;
+
+/**
+ * A `cause` that is not an error stays an object, with the errors in it serialized. As text in the message, which is
+ * what a logged error gets after the mask ran, `mask.keys` and `mask.paths` could no longer find the fields in it.
+ */
+function toCauseData(value: unknown, depth: number, seen: Set<unknown>, copies = new Map<unknown, unknown>(), level = 0): unknown {
+  if (isRealError(value)) {
+    return seen.has(value) ? { name: value.name, message: value.message } : toErrorObject(value, depth, seen);
+  }
+  if (typeof value !== "object" || value === null || level > MAX_DATA_DEPTH) {
+    return value;
+  }
+  const known = copies.get(value);
+  if (known !== undefined) {
+    return known;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+    return value;
+  }
+  const copy: object = Array.isArray(value) ? [] : {};
+  copies.set(value, copy);
+  for (const key of Object.keys(value)) {
+    try {
+      const item = toCauseData((value as Record<string, unknown>)[key], depth, seen, copies, level + 1);
+      Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true });
+    } catch {
+      // a throwing getter skips that property, keeps the rest
+    }
+  }
+  return copy;
 }
 
 /**
@@ -315,7 +340,7 @@ export function serialize<LogObj>(map: Record<string, Serializer>): LogMiddlewar
       return context;
     }
     context.args = context.args.map((arg) => {
-      if (!isPlainObject(arg)) {
+      if (!isPlainObject(arg) || isRealError(arg)) {
         return arg;
       }
       let copy: Record<string, unknown> | undefined;

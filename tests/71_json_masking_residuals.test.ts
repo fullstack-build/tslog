@@ -103,12 +103,11 @@ describe("render/json: deepSortKeys awkward-flag leaves (stableKeyOrder)", () =>
   test("a native Error as a direct user field (non-plain leaf) flips the awkward flag", () => {
     const logger = hidden({ json: { stableKeyOrder: true } });
     // The Error is a class instance: deepSortKeys passes it through by reference but sets awk.hit,
-    // so the safe replacer runs and DROPS the native handle (replacer → undefined, so the `err` key is
-    // absent from the emitted line) while sibling fields still serialize.
+    // so the safe serializer runs and writes its text instead of the `{}` native stringify would emit.
     const record = logger.info({ err: new Error("direct error"), kept: true }) as AnyRecord;
     const line = renderJson(record, logger.settings);
     const parsed = JSON.parse(line) as Record<string, unknown>;
-    expect("err" in parsed).toBe(false);
+    expect(parsed.err).toMatchObject({ name: "Error", message: "direct error" });
     expect(parsed.kept).toBe(true);
     expect((parsed._logMeta as Record<string, unknown>).v).toBe(5);
     expect(line).toBe(renderJsonUnplanned(record, logger.settings));

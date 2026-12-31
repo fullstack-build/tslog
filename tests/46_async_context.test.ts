@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createAsyncContextStore, resolveAsyncLocalStorage } from "../src/core/asyncContext.js";
 import { Logger } from "../src/index.js";
 
@@ -174,5 +175,57 @@ describe("graceful no-op fallback when AsyncLocalStorage is unavailable", () => 
         proc.getBuiltinModule = originalGetBuiltin as never;
       }
     }
+  });
+});
+
+describe("mask applies to async context fields", () => {
+  const mask = { keys: ["token"], regex: [/tok_\d+/], paths: ["user.pin"] };
+  const context = () => ({ requestId: "req-1", token: "plain", note: "uses tok_12345", user: { pin: 1234, id: 7 } });
+  const masked = { requestId: "req-1", token: "[***]", note: "uses [***]", user: { pin: "[***]", id: 7 } };
+
+  test("keys, regex and paths are masked on the record and in the JSON line, across awaits", async () => {
+    const logger = new Logger<CtxLog>({ type: "hidden", mask });
+    const lines: string[] = [];
+    logger.attachTransport({ format: "json", write: (_record, line) => void lines.push(line) });
+    const record = await logger.runInContext(context(), async () => {
+      await Promise.resolve();
+      return logger.info("m");
+    });
+    expect(record?._logMeta).toMatchObject(masked);
+    expect(JSON.parse(lines[0])._logMeta).toMatchObject(masked);
+    expect(lines[0]).not.toMatch(/plain|tok_|1234/);
+  });
+
+  test("fields inherited by a nested context are masked", () => {
+    const logger = new Logger<CtxLog>({ type: "hidden", mask });
+    const record = logger.runInContext({ token: "plain" }, () => logger.runInContext({ note: "tok_1" }, () => logger.info("m")));
+    expect(record?._logMeta).toMatchObject({ token: "[***]", note: "[***]" });
+  });
+
+  test("context from an injected contextStorage is masked", () => {
+    const als = new AsyncLocalStorage<Record<string, unknown>>();
+    const logger = new Logger<CtxLog>({ type: "hidden", mask, contextStorage: als });
+    const record = als.run(context(), () => logger.info("m"));
+    expect(record?._logMeta).toMatchObject(masked);
+  });
+
+  test("getContext() still returns the values the application stored, and the caller's object is untouched", () => {
+    const logger = new Logger<CtxLog>({ type: "hidden", mask });
+    const own = context();
+    const seen = logger.runInContext(own, () => {
+      logger.info("m");
+      return logger.getContext();
+    });
+    expect(seen).toEqual(context());
+    expect(own).toEqual(context());
+  });
+
+  test('censor "hash" is applied once per value, so the token is stable across calls', () => {
+    const logger = new Logger<CtxLog>({ type: "hidden", mask: { keys: ["requestId"], censor: "hash" } });
+    const [first, second] = logger.runInContext({ requestId: "req-1" }, () => [logger.info("a"), logger.info("b")]);
+    const direct = (logger.info({ requestId: "req-1" }) as unknown as { requestId: string }).requestId;
+    expect(direct).toMatch(/^\[hash:[0-9a-f]{8}\]$/);
+    expect(first?._logMeta.requestId).toBe(direct);
+    expect(second?._logMeta.requestId).toBe(direct);
   });
 });

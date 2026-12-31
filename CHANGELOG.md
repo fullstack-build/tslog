@@ -2,6 +2,49 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [5.5.2] - 2026-12-31
+
+This release contains security fixes, so please update. It also brings back error text that was missing from some log lines.
+
+**When you update, expect:**
+- more error text in JSON, pino and OTLP output (alerts that count matches may fire more often)
+- errors printed with `name`, `message`, `stack`, `cause` and their simple properties (`code`, `status`, ...), without attached objects. `errors: { fields: "all" }` prints those too.
+- no `nativeError` in `JSON.stringify(record)`, in a spread copy or in the result of `stdSerializers.err`. Reading `nativeError` directly from the record still works.
+- `mask` applied to every field of a log line. A valid `trace_id` or `span_id` in the context, the default log object or `ctx.meta` is not changed by `mask.regex`, so correlation keeps working.
+
+### Security
+- Fixes for printing errors and for masking. Details are left out on purpose, to give everyone time to update.
+
+### Added
+- **`errors.fields`** chooses which properties of an error are printed: `"primitive"` (default), `"all"`, a list of names such as `["code", "response"]`, or `false`. The rule is the same for logged, nested and `cause` errors, in JSON, pretty and preset output.
+- **A `mask` setting without effect**, such as a v4 name or a typo, is reported in production too, once per setting on stderr.
+- **`SECURITY.md`** lists the supported versions and how to report a vulnerability privately.
+
+### Fixed
+- **Nested errors**, as in `log.error({ err })`, lost their text in JSON and pino output, often together with the field itself. They now appear in full under your key.
+- **The errors inside an `AggregateError`** lost their text in every output and are now printed.
+- **Simple error properties** such as `code` are now part of JSON output.
+- **A `Map`, `Set`, `URL`, `RegExp` or typed array in the default log object** was copied without its content, and a `URL` lost the whole JSON line.
+- **`otelFormat`** lost the whole line when an error's `cause` pointed back to itself.
+- **Errors from another realm** (`node:vm`, an iframe) are written like any other error.
+- **Fastify** crashed on start with a tslog logger as `loggerInstance`. It now starts, and tslog applies Fastify's serializers, so a request is logged as method, URL and address. The README shows the `childLoggerFactory` that adds the request id.
+- **`httpTransport`** sent two values when you set `Content-Type` with capital letters. Yours now replaces the default. Thanks @baimocn. (#410)
+
+### Changed
+- An error's own `toJSON()` is no longer called.
+- `stdSerializers.err` keeps an object `cause` as an object.
+- A binding named `level`, `levelId` or `time` warns in development, because JSON output shows the line's own value instead.
+
+### Docs
+- v5 is the recommended version. 4.x gets security fixes only, until 2027-12-31.
+- `process.exit()` and uncaught exceptions can cut off the last JSON lines when stdout is a slow pipe. The README promised otherwise and now shows how to avoid it.
+- In JSON output a `prefix` takes the message's place, so use `bindings` for fields.
+- `require("tslog")` works on Node.js 22.12 or newer.
+- The pino migration guide lists the three call shapes that need a change, and the `getContext()` examples work. Thanks @imeerkhurram. (#406)
+
+### Dependencies
+- Development dependency updates only; tslog has no runtime dependencies, so the published package is unaffected: `vite` 8.4.4, `semver` 7.8.6, `minimatch` 11.0.31, and `domutils` 4.1.2 in the docs site. `npm audit` reports no vulnerabilities in the root project or in `docs/`.
+
 ## [5.5.1] - 2026-12-10
 
 ### Added

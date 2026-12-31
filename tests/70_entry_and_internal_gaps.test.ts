@@ -3,7 +3,7 @@ import { BaseLogger, createNodeEnvironment, Logger as NodeLogger } from "../src/
 import { createLogger as createUniversalLogger, Logger as UniversalLogger } from "../src/index.universal.js";
 import type { IMeta, ISettings } from "../src/interfaces.js";
 import { consoleSupportsCssStyling, resolveDefaultType, safeGetCwd } from "../src/internal/environment.js";
-import { collectErrorCauses, toError } from "../src/internal/errorUtils.js";
+import { collectErrorCauses, toError } from "../src/internal/errorCauses.js";
 import { buildPrettyMeta } from "../src/internal/metaFormatting.js";
 import { NATIVE_CONSOLE_KEY, nativeConsoleMethod } from "../src/internal/nativeConsole.js";
 import { LiteLogger } from "../src/subpaths/lite.js";
@@ -355,7 +355,7 @@ describe("nativeConsoleMethod hostile-shim fallback", () => {
 /* ------------------------------------------------------------------------------------------------ */
 
 describe("errorUtils total behavior on hostile inputs", () => {
-  test("toError falls back to '[unserializable cause]' when both JSON.stringify and String throw", () => {
+  test("toError falls back to '[unserializable]' when both JSON.stringify and String throw", () => {
     // A non-plain object that JSON.stringify cannot serialize (a BigInt reached WITHOUT the replacer's
     // help — here via a throwing toJSON) AND whose String() coercion throws (throwing Symbol.toPrimitive).
     const hostile = {
@@ -368,7 +368,7 @@ describe("errorUtils total behavior on hostile inputs", () => {
     };
     const error = toError(hostile);
     expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe("[unserializable cause]");
+    expect(error.message).toBe("[unserializable]");
   });
 
   test("collectErrorCauses tolerates a cause object whose Object.keys enumeration throws", () => {
