@@ -198,6 +198,16 @@ export function parseAndFormatLine(
 }
 
 /**
+ * A numeric level value as a number, anything else unchanged. Custom levels may use fractional
+ * ids (e.g. `3.5` between INFO and WARN) and ids below SILLY, so `"3.5"`/`"-1"` must parse as
+ * numbers: left as strings they match no level name, resolve to `undefined`, and silently
+ * disable filtering altogether.
+ */
+function parseLevelValue(value: string): number | string {
+  return /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
+}
+
+/**
  * Build a reusable {@link CliFormatter} from {@link CliOptions}. Constructs one pretty {@link Logger} to
  * obtain resolved grouped settings and a runtime pretty formatter, then closes over them so callers can
  * pretty-print many lines (or unit-test the transform) without spawning a process.
@@ -217,8 +227,8 @@ export function createCliFormatter(options: CliOptions = {}): CliFormatter {
 
   // `resolveLogLevelId` tolerates any string (case-insensitive name lookup; unknown -> undefined), so a
   //  free-form CLI value like "warn" resolves; the cast just widens the lowercase string to `TLogLevel`.
-  const minLevelId =
-    options.minLevel != null ? (resolveLogLevelId(options.minLevel as TLogLevel, settings.customLevels) ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY;
+  const minLevel = typeof options.minLevel === "string" ? parseLevelValue(options.minLevel) : options.minLevel;
+  const minLevelId = minLevel != null ? (resolveLogLevelId(minLevel as TLogLevel, settings.customLevels) ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY;
 
   const prettyFormatLine = runtime.prettyFormatLine.bind(runtime) as (args: unknown[], meta: IMeta | undefined, settings: ISettings<unknown>) => string;
 
@@ -236,11 +246,11 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     if (arg === "-l" || arg === "--level") {
       const value = argv[++i];
       if (value != null) {
-        options.minLevel = /^\d+$/.test(value) ? Number(value) : value;
+        options.minLevel = parseLevelValue(value);
       }
     } else if (arg.startsWith("--level=")) {
       const value = arg.slice("--level=".length);
-      options.minLevel = /^\d+$/.test(value) ? Number(value) : value;
+      options.minLevel = parseLevelValue(value);
     } else if (arg === "--no-color") {
       options.color = false;
     } else if (arg === "--color") {
