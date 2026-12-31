@@ -1,11 +1,11 @@
 import { createLoggerEnvironment } from "../src/BaseLogger.js";
 import { Logger } from "../src/index.js";
 import type { IMeta, ISettings } from "../src/interfaces.js";
+import { globalAny } from "./support/globals.js";
 
 type LoggerEnv = ReturnType<typeof createLoggerEnvironment>;
 
 describe("Browser CSS styling", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {

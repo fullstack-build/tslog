@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.11.1] - 2026-12-31
+
+This release contains security fixes, so please update. The 4.x line gets security fixes only, until 2027-12-31; new features land in v5.
+
+**When you update, expect:**
+- errors printed with `name`, `message`, `stack`, `cause` and their simple properties (`code`, `status`, ...), without attached objects. `errorFields: "all"` prints those too.
+- no `nativeError` in `JSON.stringify(logObj)`. Reading `logObj.nativeError` still works.
+- in JSON, the properties of a logged error at the top level of the error: `code` instead of `nativeError.code`
+- the mask settings applied to every field of a log line
+
+### Security
+- Fixes for printing errors and for masking. Details are left out on purpose, to give everyone time to update.
+
+### Added
+- **`errorFields`** chooses which properties of an error are printed: `"primitive"` (default), `"all"`, a list of names, or `false`.
+
+### Changed
+- An error inside a logged object is written to JSON like a logged error, so its name, message and stack now appear. Its own `toJSON()` is no longer called.
+- The errors contained in an `AggregateError` are printed.
+- An error that appears twice in one log line is printed in full once, then with its name and message.
+
+### Fixed
+- Logging an error whose `cause` is circular or contains a BigInt threw an exception. The same went for an object whose `toJSON()` reads `#private` fields.
+- A `Map`, `Set`, `URL`, `RegExp` or typed array in the default log object was copied without its content.
+- The npm package no longer contains leftover files of other builds.
+
 ## [4.11.0] - 2026-07-07
 
 A backward-compatible release that adds several requested features, fixes a batch of reported bugs, unifies code-position detection across every runtime, and modernises the test/build tooling. No breaking changes — see the upcoming **v5** for those.

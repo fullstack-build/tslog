@@ -2,6 +2,7 @@ import { createLoggerEnvironment, loggerEnvironment } from "../src/BaseLogger.js
 import { Logger } from "../src/index.js";
 import type { IMeta, ISettings } from "../src/interfaces.js";
 import { registerUniversalRuntimeTests } from "./shared/runtimeHarness.js";
+import { isBun } from "./support/globals.js";
 
 function wrapEnvironment(env = createLoggerEnvironment()) {
   return {
@@ -26,7 +27,7 @@ const cwd = process.cwd();
 
 registerUniversalRuntimeTests({
   label: "node",
-  expectedRuntime: "node",
+  expectedRuntime: isBun ? "bun" : "node",
   create: async () => wrapEnvironment(),
   stackScenario: {
     description: "skips tslog frames when determining caller",
@@ -167,7 +168,8 @@ describe("Node runtime specifics", () => {
     expect(frame.filePath).toBe("/tmp/project");
   });
 
-  test("defensively handles stack parsers receiving undefined entries", async () => {
+  // Vitest 3 does not apply module mocks on Bun.
+  test.skipIf(isBun)("defensively handles stack parsers receiving undefined entries", async () => {
     vi.resetModules();
 
     vi.doMock("../src/internal/stackTrace.js", async (importOriginal) => {
@@ -200,6 +202,7 @@ describe("Node runtime specifics", () => {
     const error = new Error("boom");
     Object.defineProperty(error, "context", {
       value: "details",
+      enumerable: true,
       configurable: true,
     });
     Object.defineProperty(error, "getMeta", {
@@ -214,7 +217,7 @@ describe("Node runtime specifics", () => {
     expect(rendered).not.toContain("should be ignored");
   });
 
-  test("resolveRuntimeVersion falls back to alternative environments", () => {
+  test.skipIf(isBun)("resolveRuntimeVersion falls back to alternative environments", () => {
     const originalProcess = (globalThis as { process?: unknown }).process;
     const originalDeno = (globalThis as { Deno?: unknown }).Deno;
     const originalBun = (globalThis as { Bun?: unknown }).Bun;
@@ -242,7 +245,7 @@ describe("Node runtime specifics", () => {
     (globalThis as { Bun?: unknown }).Bun = originalBun;
   });
 
-  test("resolveHostname checks env, Deno, and location sources", () => {
+  test.skipIf(isBun)("resolveHostname checks env, Deno, and location sources", () => {
     const globalAny = globalThis as unknown as {
       process?: { env?: Record<string, string | undefined>; versions?: Record<string, string> };
       Deno?: { env?: { get?: (key: string) => string | undefined }; hostname?: () => string };
@@ -289,7 +292,8 @@ describe("Node runtime specifics", () => {
     }
   });
 
-  test("transportFormatted falls back when util formatting fails", async () => {
+  // Vitest 3 does not apply module mocks on Bun.
+  test.skipIf(isBun)("transportFormatted falls back when util formatting fails", async () => {
     const originalConsoleLog = console.log;
     const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
@@ -310,7 +314,7 @@ describe("Node runtime specifics", () => {
       prettyInspectOptions: { colors: false, depth: 2, compact: false },
     } as unknown as Parameters<typeof env.transportFormatted>[4]);
 
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("[object Object]"));
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('{"self":"[Circular]"}'));
 
     consoleSpy.mockRestore();
     console.log = originalConsoleLog;

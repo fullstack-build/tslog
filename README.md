@@ -590,6 +590,24 @@ There are multiple ways of masking secrets, before they get exposed:
 - `maskValuesOfKeysCaseInsensitive`: Should the keys be matched case-insensitive (e.g. "password" would replace "password" as well as "Password", and "PASSWORD"). Default: `false`
 - `maskValuesRegEx`: For even more flexibility, you can also replace strings and object values with a RegEx.
 
+The default log object (second argument of `new Logger()`) is masked as well. A class instance in it, such as a request, is only copied if the mask changes something in it. A custom `overwrite.mask` replaces all of this and only receives the log arguments.
+
+#### Properties of an error
+An error is printed with its `name`, `message`, `stack` and `cause`. (In pretty output, an error inside an object is shown without its `stack`, and with its `cause` only if that was assigned to it.) Libraries add their own properties to errors: some are useful (`code`, `status`), others are whole objects such as a request.
+`errorFields` decides which of them are printed, in JSON and pretty output, for logged, nested and `cause` errors alike:
+
+```typescript
+new Logger({ errorFields: "primitive" }); // default: strings, numbers, booleans, bigints, null and dates
+new Logger({ errorFields: ["code", "response"] }); // only these, objects included
+new Logger({ errorFields: "all" }); // every own enumerable property
+new Logger({ errorFields: false }); // none
+```
+
+- The mask settings apply to the printed properties and to a `cause` that is a plain object. A secret in the `message` of an error, or in a plain string property that is not masked, is still printed.
+- The `errors` of an `AggregateError` are printed unless `errorFields` is `false`.
+- An error that appears twice in one log line is printed in full once, then with its name and message in JSON.
+- The native error is available to transports as `nativeError`, but it is not enumerable, so `JSON.stringify(logObj)` leaves it out. An error inside a field (`{ err }`) is your own object there, and stringifying it can still print everything attached to it.
+
 #### Prefixing logs
 Prefix every log message with an array of additional attributes.<br>
 Prefixes propagate to sub-loggers and can help to follow a chain of promises.<br>

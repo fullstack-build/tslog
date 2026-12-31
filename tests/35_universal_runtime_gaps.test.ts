@@ -2,13 +2,12 @@ import { createLoggerEnvironment } from "../src/BaseLogger.js";
 import { Logger } from "../src/index.js";
 import type { IStackFrame } from "../src/interfaces.js";
 import { jsonStringifyRecursive } from "../src/internal/jsonStringifyRecursive.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 // Robustness suite: tslog must behave predictably across every runtime it claims to support
 // (Node, browser, Deno, Bun, web workers, React Native/Hermes, and edge runtimes such as
 // Cloudflare Workers). Each test asserts the *actual* current behavior of the source — where
 // the source has a known limitation, the limitation itself is pinned down so regressions surface.
-
-const globalAny = globalThis as Record<string, unknown>;
 
 function withStubbedGlobals(run: () => void): void {
   const saved: Record<string, unknown> = {
@@ -104,7 +103,7 @@ describe("Universal runtime robustness", () => {
   });
 
   describe("Edge runtime (Cloudflare Worker-like: no process/window/Deno/Bun)", () => {
-    test("runtime is 'unknown' and JSON transport still emits valid JSON", () => {
+    test.skipIf(isBun)("runtime is 'unknown' and JSON transport still emits valid JSON", () => {
       withStubbedGlobals(() => {
         // Cloudflare Workers expose none of the runtime markers tslog probes for.
         delete globalAny.window;

@@ -24,6 +24,7 @@ import { Logger, DefaultLogLevels, ILogObj } from "tslog";
 - `name: string` — logger name, shown in pretty output and inherited by sub-loggers (use per-module or per-agent).
 - `maskValuesOfKeys: string[]` — redact the values of these keys anywhere in the data. Use for secrets and, in AI apps, prompts/PII: `["password","apiKey","authorization","token","prompt"]`.
 - `maskValuesRegEx: RegExp[]` — redact substrings in string values (env secrets, emails, IPs).
+- `errorFields: "primitive" | "all" | string[] | false` — which own properties of an error are printed next to name/message/stack/cause, in JSON and pretty output. Default `"primitive"` prints strings/numbers/booleans/dates (`code`, `status`) but no objects; name properties to include objects.
 - `prettyLogLevelMethod` — map levels to console methods (e.g. `{ WARN: console.warn, ERROR: console.error, "*": console.log }`).
 - `overwrite.addMeta(logObj, id, name, defaultMeta?)` — attach correlation/trace ids or cost fields to every log (set `overwrite.includeDefaultMetaInAddMeta: true` to extend the default meta).
 - `hideLogPositionForProduction: true` — skip stack capture for max throughput in production.

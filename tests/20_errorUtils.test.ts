@@ -1,5 +1,6 @@
 import { IStackFrame } from "../src/interfaces.js";
-import { collectErrorCauses, toError, toErrorObject } from "../src/internal/errorUtils.js";
+import { collectErrorCauses, toError } from "../src/internal/errorCauses.js";
+import { toErrorObject } from "../src/internal/errorUtils.js";
 
 describe("error utils", () => {
   test("collectErrorCauses respects depth and cycles", () => {

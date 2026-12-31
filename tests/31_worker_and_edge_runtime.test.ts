@@ -1,8 +1,9 @@
 import { createLoggerEnvironment } from "../src/BaseLogger.js";
+import { Logger } from "../src/index.js";
 import type { IMeta } from "../src/interfaces.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 describe("Worker and edge runtime environments", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -166,7 +167,7 @@ describe("Worker and edge runtime environments", () => {
       globalAny.Deno = denoGlobal;
     }
 
-    test("runtime detected as 'deno' when Deno global is present", () => {
+    test.skipIf(isBun)("runtime detected as 'deno' when Deno global is present", () => {
       setupDeno({ version: { deno: "2.1.0" } });
 
       const env = createLoggerEnvironment();
@@ -176,7 +177,7 @@ describe("Worker and edge runtime environments", () => {
       expect(meta.runtimeVersion).toBe("deno/2.1.0");
     });
 
-    test("Deno hostname resolution via env.get", () => {
+    test.skipIf(isBun)("Deno hostname resolution via env.get", () => {
       setupDeno({
         version: { deno: "2.1.0" },
         env: { get: (key: string) => (key === "HOSTNAME" ? "deno-host" : undefined) },
@@ -188,7 +189,7 @@ describe("Worker and edge runtime environments", () => {
       expect(meta.hostname).toBe("deno-host");
     });
 
-    test("Deno hostname resolution via hostname() function", () => {
+    test.skipIf(isBun)("Deno hostname resolution via hostname() function", () => {
       setupDeno({
         version: { deno: "2.1.0" },
         hostname: () => "deno-hostname-fn",
@@ -200,7 +201,7 @@ describe("Worker and edge runtime environments", () => {
       expect(meta.hostname).toBe("deno-hostname-fn");
     });
 
-    test("Deno without version info still detects as deno", () => {
+    test.skipIf(isBun)("Deno without version info still detects as deno", () => {
       setupDeno({});
 
       const env = createLoggerEnvironment();
@@ -219,7 +220,7 @@ describe("Worker and edge runtime environments", () => {
       globalAny.Bun = bunGlobal;
     }
 
-    test("runtime detected as 'bun' when Bun global is present", () => {
+    test.skipIf(isBun)("runtime detected as 'bun' when Bun global is present", () => {
       setupBun({ version: "1.1.0" });
 
       const env = createLoggerEnvironment();
@@ -229,13 +230,18 @@ describe("Worker and edge runtime environments", () => {
       expect(meta.runtimeVersion).toBe("bun/1.1.0");
     });
 
-    test("Bun hostname from env", () => {
+    test.skipIf(isBun)("Bun hostname from env", () => {
       setupBun({ version: "1.1.0", env: { HOSTNAME: "bun-host" } });
 
       const env = createLoggerEnvironment();
       const meta = env.getMeta(3, "INFO", Number.NaN, false) as Record<string, unknown>;
 
       expect(meta.hostname).toBe("bun-host");
+    });
+
+    test.runIf(isBun)("real Bun reports its own version", () => {
+      const meta = new Logger({ type: "hidden" }).info("x")?._meta;
+      expect(meta).toMatchObject({ runtime: "bun", runtimeVersion: `bun/${process.versions.bun}` });
     });
 
     test("Bun without version still detects as bun", () => {

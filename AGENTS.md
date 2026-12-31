@@ -73,6 +73,9 @@ src/
     ├── environment.ts     # Runtime detection (Node, browser, Deno, Bun, worker)
     ├── stackTrace.ts      # Stack trace parsing
     ├── errorUtils.ts      # Error chain collection
+    ├── errorCauses.ts      # `cause` chain, non-Error causes included
+    ├── errorFields.ts      # Which error properties are printed (the one rule for all outputs)
+    ├── stringifyInline.ts  # A value as text for a message line
     ├── metaFormatting.ts  # Metadata formatting for pretty output
     └── jsonStringifyRecursive.ts  # Circular-safe JSON serialization
 ```

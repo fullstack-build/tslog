@@ -3,42 +3,9 @@ import { buildStackTrace } from "./stackTrace.js";
 
 type StackParser = (line: string) => IStackFrame | undefined;
 
-export interface CollectCauseOptions {
-  maxDepth?: number;
-}
-
-const DEFAULT_CAUSE_DEPTH = 5;
-
-export function collectErrorCauses(error: unknown, options: CollectCauseOptions = {}): Error[] {
-  const maxDepth = options.maxDepth ?? DEFAULT_CAUSE_DEPTH;
-  const causes: Error[] = [];
-  const visited = new Set<unknown>();
-  let current: unknown = error;
-  let depth = 0;
-
-  while (current != null && depth < maxDepth) {
-    const cause = (current as { cause?: unknown })?.cause;
-    if (cause == null || visited.has(cause)) {
-      break;
-    }
-    visited.add(cause);
-    causes.push(toError(cause));
-    current = cause;
-    depth += 1;
-  }
-
-  return causes;
-}
-
-export function toError(value: unknown): Error {
-  if (value instanceof Error) {
-    return value;
-  }
-  const error = new Error(typeof value === "string" ? value : JSON.stringify(value));
-  if (typeof value === "object" && value != null) {
-    Object.assign(error, value);
-  }
-  return error;
+/** A genuine Error of any realm (`node:vm`, an iframe), as opposed to an object that is only named like one. */
+export function isRealError(value: unknown): value is Error {
+  return value instanceof Error || (typeof value === "object" && value !== null && Object.prototype.toString.call(value) === "[object Error]");
 }
 
 export function toErrorObject(error: Error, parseLine: StackParser): IErrorObject {

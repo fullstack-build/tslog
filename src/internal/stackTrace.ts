@@ -1,4 +1,5 @@
 import type { IStackFrame } from "../interfaces.js";
+import { safeRead } from "./safeRead.js";
 
 const DEFAULT_IGNORE_PATTERNS = [
   /(?:^|[\\/])node_modules[\\/].*tslog/i,
@@ -12,8 +13,8 @@ const DEFAULT_IGNORE_PATTERNS = [
  * Split an error stack into individual lines while guaranteeing an array result.
  */
 export function splitStackLines(error: Error | unknown): string[] {
-  const stack = typeof (error as Error)?.stack === "string" ? (error as Error).stack : undefined;
-  if (stack == null || stack.length === 0) {
+  const stack = safeRead(error, "stack");
+  if (typeof stack !== "string" || stack.length === 0) {
     return [];
   }
   return stack.split("\n").map((line) => line.trimEnd());

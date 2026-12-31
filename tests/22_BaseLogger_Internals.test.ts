@@ -2,18 +2,6 @@ import { Logger } from "../src/index.js";
 import { IErrorObject } from "../src/interfaces.js";
 
 describe("BaseLogger internals", () => {
-  test("cloneError creates a new instance", () => {
-    const logger = new Logger({ type: "json" });
-    const base = logger as unknown as {
-      _cloneError: (error: Error) => Error;
-    };
-    const original = new Error("boom");
-    const clone = base._cloneError(original);
-
-    expect(clone).not.toBe(original);
-    expect(clone.message).toBe("boom");
-  });
-
   test("toErrorObject respects max depth", () => {
     const logger = new Logger({ type: "json" });
     const base = logger as unknown as {

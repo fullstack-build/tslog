@@ -2,11 +2,28 @@ import { formatTemplate } from "./formatTemplate.js";
 import type { IErrorObject, ILogObj, ILogObjMeta, IMeta, IMetaStatic, ISettings, ISettingsParam, IStackFrame, TLogLevel } from "./interfaces.js";
 import { DefaultLogLevels } from "./interfaces.js";
 import { consoleSupportsCssStyling, isBrowserEnvironment, safeGetCwd } from "./internal/environment.js";
-import { collectErrorCauses, toError } from "./internal/errorUtils.js";
+import { collectErrorCauses, toError } from "./internal/errorCauses.js";
+import {
+  bindErrorFieldMask,
+  containedErrors,
+  errorFields,
+  hasOwn,
+  inspectedDepth,
+  isErrorObject,
+  keepNativeError,
+  limitNestedErrors,
+  printableError,
+  setNativeError,
+  withHiddenFields,
+} from "./internal/errorFields.js";
+import { isRealError } from "./internal/errorUtils.js";
 import type { InspectOptions } from "./internal/InspectOptions.interface.js";
 import { jsonStringifyRecursive } from "./internal/jsonStringifyRecursive.js";
 import { buildPrettyMeta } from "./internal/metaFormatting.js";
+import { restoreInstances } from "./internal/restoreInstances.js";
+import { safeRead } from "./internal/safeRead.js";
 import { buildStackTrace, clampIndex, findFirstExternalFrameIndex, getDefaultIgnorePatterns } from "./internal/stackTrace.js";
+import { nameAndMessage, stringifyInline } from "./internal/stringifyInline.js";
 import { formatWithOptions } from "./internal/util.inspect.polyfill.js";
 import { urlToObject } from "./urlToObj.js";
 
@@ -18,6 +35,9 @@ interface RuntimeInfo {
   hostname?: string;
   userAgent?: string;
 }
+
+/** How many levels of errors inside errors get a full section in pretty output. */
+const MAX_CONTAINED_DEPTH = 10;
 
 export function createLoggerEnvironment(): LoggerEnvironment {
   const runtimeInfo = detectRuntimeInfo();
@@ -88,21 +108,15 @@ export function createLoggerEnvironment(): LoggerEnvironment {
         { args: [], errors: [] },
       );
     },
-    prettyFormatErrorObj<LogObj>(error: Error, settings: ISettings<LogObj>): string {
-      const stackLines = formatStackFrames(environment.getErrorTrace(error), settings);
-      const causeSections = collectErrorCauses(error).map((cause, index) => {
-        const header = `Caused by (${index + 1}): ${cause.name ?? "Error"}${cause.message ? `: ${cause.message}` : ""}`;
-        const frames = formatStackFrames(
-          buildStackTrace(cause, (line) => parseStackLine(line)),
-          settings,
-        );
-        return [header, ...frames].join("\n");
-      });
+    prettyFormatErrorObj<LogObj>(input: Error, settings: ISettings<LogObj>): string {
+      const serialized = isErrorObject(input);
+      const error = serialized ? (withHiddenFields(input, settings) as unknown as Error) : input;
+      const stackLines = formatStackFrames(environment.getErrorTrace(serialized ? (input.nativeError as Error) : input), settings);
 
       const placeholderValuesError = {
-        errorName: ` ${error.name} `,
-        errorMessage: formatErrorMessage(error),
-        errorStack: [...stackLines, ...causeSections].join("\n"),
+        errorName: ` ${safeRead(error, "name")} `,
+        errorMessage: formatErrorMessage(error, settings),
+        errorStack: [...stackLines, ...relatedErrorSections(error, settings)].join("\n"),
       };
 
       return formatTemplate(settings, settings.prettyErrorTemplate, placeholderValuesError);
@@ -116,7 +130,7 @@ export function createLoggerEnvironment(): LoggerEnvironment {
 
       if (shouldUseCss(prettyLogs)) {
         settings.prettyInspectOptions.colors = false;
-        const formattedArgs = formatWithOptionsSafe(settings.prettyInspectOptions, logArgs);
+        const formattedArgs = formatWithOptionsSafe(settings, logArgs);
         const cssMeta = logMeta != null ? buildCssMetaOutput(settings, logMeta) : { text: sanitizedMetaMarkup, styles: [] };
         const hasCssMeta = cssMeta.text.length > 0 && cssMeta.styles.length > 0;
         const metaOutput = hasCssMeta ? cssMeta.text : sanitizedMetaMarkup;
@@ -131,11 +145,11 @@ export function createLoggerEnvironment(): LoggerEnvironment {
       }
 
       settings.prettyInspectOptions.colors = prettyLogs;
-      const formattedArgs = formatWithOptionsSafe(settings.prettyInspectOptions, logArgs);
+      const formattedArgs = formatWithOptionsSafe(settings, logArgs);
       log(metaMarkupForText + formattedArgs + logErrorsStr);
     },
-    transportJSON<LogObj>(json: LogObj & ILogObjMeta): void {
-      console.log(jsonStringifyRecursive(json));
+    transportJSON<LogObj>(json: LogObj & ILogObjMeta, printError?: (error: Error | IErrorObject) => object): void {
+      console.log(jsonStringifyRecursive(json, printError));
     },
   };
 
@@ -257,18 +271,50 @@ export function createLoggerEnvironment(): LoggerEnvironment {
     return frames.map((stackFrame) => formatTemplate(settings, settings.prettyErrorStackTemplate, { ...stackFrame }, true));
   }
 
-  function formatErrorMessage(error: Error): string {
+  /** The own `message` and `name`, then the values of the properties `errorFields` allows, in the order they were set. */
+  function formatErrorMessage<LogObj>(error: Error, settings: ISettings<LogObj>): string {
+    const { errors, ...fields } = errorFields(error, settings);
+    const printed: Record<string, unknown> = containedErrors(errors).length > 0 || errors === undefined ? fields : { ...fields, errors };
     return Object.getOwnPropertyNames(error)
-      .filter((key) => key !== "stack" && key !== "cause")
-      .reduce<string[]>((result, key) => {
-        const value = (error as unknown as Record<string, unknown>)[key];
-        if (typeof value === "function") {
-          return result;
-        }
-        result.push(stringifyFallback(value));
-        return result;
-      }, [])
+      .filter((key) => key === "message" || key === "name" || hasOwn(printed, key))
+      .map((key) => stringifyInline(hasOwn(printed, key) ? printed[key] : safeRead(error, key), settings))
       .join(", ");
+  }
+
+  /**
+   * The sections below an error's own frames: what an AggregateError contains, then the `cause` chain. An error inside
+   * `errors` brings its own sections, indented; one that was printed before, or is nested very deeply, gets its header line only.
+   */
+  function relatedErrorSections<LogObj>(error: Error, settings: ISettings<LogObj>, seen: Set<unknown> = new Set(), depth = 0): string[] {
+    seen.add(error);
+    const section = (title: string, related: Error, withDetails = true): string => {
+      const extra = withDetails ? Object.values(errorFields(related, settings)).filter((value) => containedErrors(value).length === 0) : [];
+      const own = nameAndMessage(related);
+      const message = [own.message, ...extra.map((value) => stringifyInline(value, settings))].filter((text) => text).join(", ");
+      const header = `${title}: ${own.name}${message ? `: ${message}` : ""}`;
+      return [header, ...(withDetails ? formatStackFrames(environment.getErrorTrace(related), settings) : [])].join("\n");
+    };
+    const contained = (holder: Error): string[] =>
+      containedErrors(errorFields(holder, settings).errors).map((item, index) => {
+        const title = `Contains (${index + 1})`;
+        if (!isRealError(item)) {
+          return `${title}: ${stringifyInline(item, settings)}`;
+        }
+        if (seen.has(item) || depth >= MAX_CONTAINED_DEPTH) {
+          return section(title, item, false);
+        }
+        return [section(title, item), ...relatedErrorSections(item, settings, seen, depth + 1).map(indent)].join("\n");
+      });
+    const sections = contained(error);
+    collectErrorCauses(error, { settings }).forEach((cause, index) => {
+      seen.add(cause);
+      sections.push(section(`Caused by (${index + 1})`, cause), ...contained(cause).map(indent));
+    });
+    return sections;
+  }
+
+  function indent(text: string): string {
+    return text.replace(/^/gm, "  ");
   }
 
   function shouldUseCss(prettyLogs: boolean): boolean {
@@ -446,24 +492,14 @@ export function createLoggerEnvironment(): LoggerEnvironment {
     return metaStatic;
   }
 
-  function formatWithOptionsSafe(options: InspectOptions, args: unknown[]): string {
+  function formatWithOptionsSafe<LogObj>(settings: ISettings<LogObj>, logArgs: unknown[]): string {
+    const options: InspectOptions = settings.prettyInspectOptions;
+    let args = logArgs;
     try {
+      args = limitNestedErrors(logArgs, settings, inspectedDepth(logArgs, options.depth));
       return formatWithOptions(options, ...args);
     } catch {
-      return args.map(stringifyFallback).join(" ");
-    }
-  }
-
-  function stringifyFallback(value: unknown): string {
-    if (typeof value === "string") {
-      return value;
-    }
-
-    try {
-      return JSON.stringify(value);
-      /* v8 ignore next 3 -- defensive: only reached for values JSON.stringify rejects (e.g. BigInt) while the primary inspect path has already failed */
-    } catch {
-      return String(value);
+      return args.map((arg) => stringifyInline(arg, settings)).join(" ");
     }
   }
 
@@ -720,7 +756,7 @@ interface LoggerEnvironment {
   };
   prettyFormatErrorObj: <LogObj>(error: Error, settings: ISettings<LogObj>) => string;
   transportFormatted: <LogObj>(logMetaMarkup: string, logArgs: unknown[], logErrors: string[], logMeta: IMeta | undefined, settings: ISettings<LogObj>) => void;
-  transportJSON: <LogObj>(json: LogObj & ILogObjMeta) => void;
+  transportJSON: <LogObj>(json: LogObj & ILogObjMeta, printError?: (error: Error | IErrorObject) => object) => void;
 }
 
 type RuntimeMetaStatic = IMetaStatic & {
@@ -835,6 +871,37 @@ function validateSettingsParam<LogObj>(settings: ISettingsParam<LogObj> | undefi
   }
 }
 
+/** What one masking pass has visited, see `_recursiveCloneAndMaskValuesOfKeys`. */
+interface MaskState {
+  keepUrls: boolean;
+  first: Map<object, object>;
+  second: Map<object, object>;
+  unfinished: Map<object, object>;
+  /** All copies made, and whether the pass is over and only results of `toJSON` are still masked. */
+  copies: WeakSet<object>;
+  finished: boolean;
+}
+
+function newMaskState(keepUrls = false): MaskState {
+  return { keepUrls, first: new Map(), second: new Map(), unfinished: new Map(), copies: new WeakSet(), finished: false };
+}
+
+/** Whether `key` is an own property of `source` that `Object.keys` does not list. */
+function isHidden(source: object, key: string): boolean {
+  return Object.getOwnPropertyDescriptor(source, key)?.enumerable === false;
+}
+
+/** A `toJSON` that never ends must end the log call, not go on elsewhere. */
+function rethrowOverflow(error: unknown): void {
+  if (/call stack|recursion/i.test(String(error))) {
+    throw error;
+  }
+}
+
+function copyOwn(source: object, target: object): object {
+  return Object.defineProperties(target, Object.getOwnPropertyDescriptors(source));
+}
+
 export class BaseLogger<LogObj> {
   public readonly runtime: LoggerEnvironment = runtime;
   public settings: ISettings<LogObj>;
@@ -903,6 +970,7 @@ export class BaseLogger<LogObj> {
       maskValuesOfKeys: settings?.maskValuesOfKeys ?? ["password"],
       maskValuesOfKeysCaseInsensitive: settings?.maskValuesOfKeysCaseInsensitive ?? false,
       maskValuesRegEx: settings?.maskValuesRegEx,
+      errorFields: settings?.errorFields ?? "primitive",
       prefix: [...(settings?.prefix ?? [])],
       attachedTransports: [...(settings?.attachedTransports ?? [])],
       overwrite: {
@@ -919,6 +987,7 @@ export class BaseLogger<LogObj> {
     };
 
     this.captureStackForMeta = this._shouldCaptureStack();
+    bindErrorFieldMask(this.settings, (fields) => (this._masksByDefault() ? this._mask([fields])[0] : fields) as Record<string, unknown>);
   }
 
   /**
@@ -935,13 +1004,19 @@ export class BaseLogger<LogObj> {
     const resolvedArgs = this._resolveLogArguments(args);
     const logArgs = [...this.settings.prefix, ...resolvedArgs];
     const maskedArgs: unknown[] =
-      this.settings.overwrite?.mask != null
-        ? this.settings.overwrite?.mask(logArgs)
-        : this.settings.maskValuesOfKeys != null && this.settings.maskValuesOfKeys.length > 0
-          ? this._mask(logArgs)
-          : logArgs;
+      this.settings.overwrite?.mask != null ? this.settings.overwrite?.mask(logArgs) : this._masksByDefault() ? this._mask(logArgs) : logArgs;
     // execute default LogObj functions for every log (e.g. requestId)
-    const thisLogObj: LogObj | undefined = this.logObj != null ? this._recursiveCloneAndExecuteFunctions(this.logObj) : undefined;
+    let thisLogObj: LogObj | undefined = this.logObj != null ? this._recursiveCloneAndExecuteFunctions(this.logObj) : undefined;
+    if (thisLogObj != null && this._masksByDefault()) {
+      // A URL in it stays a URL, which JSON writes as text.
+      const state = newMaskState(true);
+      const masked = this._recursiveCloneAndMaskValuesOfKeys(thisLogObj, this._getMaskKeys(), state);
+      restoreInstances(thisLogObj as object, masked as object, (json) => {
+        state.finished = true;
+        return this._recursiveCloneAndMaskValuesOfKeys(json, this._getMaskKeys(), state);
+      });
+      thisLogObj = masked;
+    }
     const logObj: LogObj =
       this.settings.overwrite?.toLogObj != null ? this.settings.overwrite?.toLogObj(maskedArgs, thisLogObj) : this._toLogObj(maskedArgs, thisLogObj);
     const logObjWithMeta: LogObj & ILogObjMeta =
@@ -964,6 +1039,7 @@ export class BaseLogger<LogObj> {
               : undefined,
           )
         : this._addMetaToLogObj(logObj, logLevelId, logLevelName);
+    keepNativeError(logObj, logObjWithMeta);
     const logMeta = logObjWithMeta?.[this.settings.metaProperty] as IMeta | undefined;
 
     // overwrite no matter what, should work for any type (pretty, json, ...)
@@ -1000,7 +1076,7 @@ export class BaseLogger<LogObj> {
       if (this.settings.overwrite?.transportJSON != null) {
         this.settings.overwrite.transportJSON(logObjWithMeta);
       } else if (this.settings.type !== "hidden") {
-        runtime.transportJSON(logObjWithMeta);
+        runtime.transportJSON(logObjWithMeta, (error) => printableError(isRealError(error) ? this._toErrorObject(error) : error, this.settings));
       }
     }
 
@@ -1066,6 +1142,11 @@ export class BaseLogger<LogObj> {
     return subLogger;
   }
 
+  /** Whether tslog masks by itself: some keys are set, and masking is not replaced by `overwrite.mask`. */
+  private _masksByDefault(): boolean {
+    return this.settings.overwrite?.mask == null && this.settings.maskValuesOfKeys != null && this.settings.maskValuesOfKeys.length > 0;
+  }
+
   private _mask(args: unknown[]): unknown[] {
     const maskKeys = this._getMaskKeys();
     return args?.map((arg) => {
@@ -1117,59 +1198,125 @@ export class BaseLogger<LogObj> {
     return args;
   }
 
-  private _recursiveCloneAndMaskValuesOfKeys<T>(source: T, keys: (number | string)[], seen: unknown[] = []): T {
-    if (seen.includes(source)) {
-      return { ...source } as T;
+  private _recursiveCloneAndMaskValuesOfKeys<T>(source: T, keys: (number | string)[], state: MaskState = newMaskState(), repeated = false): T {
+    if (typeof source !== "object" || source === null) {
+      return (typeof source === "string" ? this._maskString(source) : source) as T;
     }
-    if (typeof source === "object" && source !== null) {
-      seen.push(source);
-    }
-
-    if (runtime.isError(source) || runtime.isBuffer(source)) {
-      return source as T;
+    if (isRealError(source) || runtime.isBuffer(source)) {
+      return source;
     } else if (source instanceof Map) {
       return new Map(source) as T;
     } else if (source instanceof Set) {
       return new Set(source) as T;
-    } else if (Array.isArray(source)) {
-      return source.map((item) => this._recursiveCloneAndMaskValuesOfKeys(item, keys, seen)) as unknown as T;
     } else if (source instanceof Date) {
       return new Date(source.getTime()) as T;
     } else if (source instanceof URL) {
-      return urlToObject(source) as T;
-    } else if (source !== null && typeof source === "object") {
-      const baseObject = runtime.isError(source) ? this._cloneError(source as unknown as Error) : Object.create(Object.getPrototypeOf(source));
-      return Object.getOwnPropertyNames(source).reduce((o, prop) => {
-        const lookupKey =
-          this.settings?.maskValuesOfKeysCaseInsensitive !== true
-            ? (prop as string)
-            : typeof prop === "string"
-              ? prop.toLowerCase()
-              : String(prop).toLowerCase();
-        o[prop] = keys.includes(lookupKey)
-          ? this.settings.maskPlaceholder
-          : (() => {
-              try {
-                return this._recursiveCloneAndMaskValuesOfKeys((source as Record<string, unknown>)[prop], keys, seen);
-              } catch {
-                return null;
-              }
-            })();
-        return o;
-      }, baseObject) as T;
-    } else {
-      if (typeof source === "string") {
-        let modifiedSource: string = source;
-        // Escape "$" so that a maskPlaceholder containing "$1", "$&", etc. is inserted literally
-        // instead of being interpreted as a String.replace substitution pattern (which could leak parts of the secret).
-        const placeholder = (this.settings?.maskPlaceholder || "").replace(/\$/g, "$$$$");
-        for (const regEx of this.settings?.maskValuesRegEx || []) {
-          modifiedSource = modifiedSource.replace(regEx, placeholder);
-        }
-        return modifiedSource as unknown as T;
-      }
-      return source;
+      return (state.keepUrls || state.finished ? source : urlToObject(source)) as T;
     }
+    if (state.finished) {
+      // One copy of each object is enough here. New ones on every call would never let a cycle end.
+      const copy = state.copies.has(source) ? source : state.first.get(source);
+      if (copy !== undefined) {
+        return copy as T;
+      }
+    }
+
+    // A cycle ends at the clone that is still being filled. An object that is merely referenced again is walked once
+    // more, so that it is printed, and masked, in both places. After that its second clone is copied, which keeps the
+    // work linear however often objects refer to each other.
+    const unfinished = state.unfinished.get(source);
+    if (unfinished !== undefined) {
+      return unfinished as T;
+    }
+    const again = repeated || state.first.has(source);
+    const second = again ? state.second.get(source) : undefined;
+    if (second !== undefined) {
+      const copy = copyOwn(second, Array.isArray(second) ? [] : Object.create(Object.getPrototypeOf(second)));
+      state.copies.add(copy);
+      this._keepToJSON(source, copy, keys, state);
+      return copy as T;
+    }
+    const clone: object = Array.isArray(source) ? new Array(source.length) : Object.create(Object.getPrototypeOf(source));
+    state.copies.add(clone);
+    if (!state.first.has(source)) {
+      state.first.set(source, clone);
+    }
+    if (again) {
+      state.second.set(source, clone);
+    }
+    state.unfinished.set(source, clone);
+
+    if (Array.isArray(source)) {
+      source.forEach((item, index) => {
+        (clone as unknown[])[index] = this._recursiveCloneAndMaskValuesOfKeys(item, keys, state, again);
+      });
+    } else {
+      for (const prop of Object.getOwnPropertyNames(source)) {
+        if (prop === "toJSON" && isHidden(source, prop)) {
+          continue;
+        }
+        let masked: unknown = this.settings.maskPlaceholder;
+        if (!keys.includes(this.settings?.maskValuesOfKeysCaseInsensitive !== true ? prop : String(prop).toLowerCase())) {
+          try {
+            masked = this._recursiveCloneAndMaskValuesOfKeys((source as Record<string, unknown>)[prop], keys, state, again);
+          } catch (error) {
+            if (state.finished) {
+              rethrowOverflow(error);
+            }
+            masked = null;
+          }
+        }
+        Object.defineProperty(clone, prop, { value: masked, enumerable: !isHidden(source, prop), writable: true, configurable: true });
+      }
+      this._keepToJSON(source, clone, keys, state);
+    }
+    state.unfinished.delete(source);
+    return clone as T;
+  }
+
+  private _maskString(source: string): string {
+    let masked = source;
+    // Escape "$" so that a maskPlaceholder containing "$1", "$&", etc. is inserted literally
+    // instead of being interpreted as a String.replace substitution pattern (which could leak parts of the secret).
+    const placeholder = (this.settings?.maskPlaceholder || "").replace(/\$/g, "$$$$");
+    for (const regEx of this.settings?.maskValuesRegEx || []) {
+      masked = masked.replace(regEx, placeholder);
+    }
+    return masked;
+  }
+
+  /**
+   * The `toJSON` of a class can read #private fields, which a clone lacks: it would throw and take the log line with
+   * it. The clone then prints the result of the original's `toJSON`, or its own properties if that fails too. Either
+   * result is masked. A hidden `toJSON` on the object itself is the one made here, when a log object is logged again.
+   */
+  private _keepToJSON(source: object, clone: object, keys: (number | string)[], state: MaskState): void {
+    const toJSON = safeRead(source, "toJSON");
+    if (typeof toJSON !== "function" || (hasOwn(source, "toJSON") && !isHidden(source, "toJSON"))) {
+      return;
+    }
+    const maskedResult = (of: object, key: string): unknown => this._recursiveCloneAndMaskValuesOfKeys(toJSON.call(of, key), keys, state);
+    // What the original returns is remembered: an object that is new on every call would hide a cycle from JSON.stringify.
+    let result: { value: unknown } | undefined;
+    const value = (key: string): unknown => {
+      state.finished = true;
+      if (result === undefined) {
+        try {
+          return maskedResult(clone, key);
+        } catch (error) {
+          // Usually it needs private state, which only the original has.
+          rethrowOverflow(error);
+        }
+        try {
+          result = { value: maskedResult(source, key) };
+        } catch (error) {
+          rethrowOverflow(error);
+          result = { value: { ...clone } };
+        }
+      }
+      return result.value;
+    };
+    Object.defineProperty(clone, "toJSON", { value, enumerable: false, writable: true, configurable: true });
   }
 
   private _recursiveCloneAndExecuteFunctions<T>(source: T, seen: (object | Array<unknown>)[] = []): T {
@@ -1185,6 +1332,13 @@ export class BaseLogger<LogObj> {
       return source.map((item) => this._recursiveCloneAndExecuteFunctions(item, seen)) as unknown as T;
     } else if (source instanceof Date) {
       return new Date(source.getTime()) as unknown as T;
+    } else if (source instanceof Map) {
+      return new Map(source) as unknown as T;
+    } else if (source instanceof Set) {
+      return new Set(source) as unknown as T;
+    } else if (source instanceof URL || source instanceof RegExp || ArrayBuffer.isView(source) || isRealError(source)) {
+      // Like a Map, these keep their content or their type in internal slots, which the copy made below would lack.
+      return source;
     } else if (this.isObject(source)) {
       return Object.getOwnPropertyNames(source).reduce(
         (o, prop) => {
@@ -1223,7 +1377,8 @@ export class BaseLogger<LogObj> {
     args = args?.map((arg) => (runtime.isError(arg) ? this._toErrorObject(arg as Error) : arg));
     if (this.settings.argumentsArrayName == null) {
       if (args.length === 1 && !Array.isArray(args[0]) && runtime.isBuffer(args[0]) !== true && !(args[0] instanceof Date)) {
-        clonedLogObj = typeof args[0] === "object" && args[0] != null ? { ...args[0], ...clonedLogObj } : { 0: args[0], ...clonedLogObj };
+        clonedLogObj =
+          typeof args[0] === "object" && args[0] != null ? keepNativeError(args[0], { ...args[0], ...clonedLogObj }) : { 0: args[0], ...clonedLogObj };
       } else {
         clonedLogObj = { ...clonedLogObj, ...args };
       }
@@ -1236,35 +1391,27 @@ export class BaseLogger<LogObj> {
     return clonedLogObj;
   }
 
-  private _cloneError<T extends Error>(error: T): T {
-    const cloned = new (error.constructor as { new (): T })();
-
-    Object.getOwnPropertyNames(error).forEach((key) => {
-      (cloned as Record<string, unknown>)[key] = (error as Record<string, unknown>)[key];
-    });
-
-    return cloned;
-  }
-
   private _toErrorObject(error: Error, depth = 0, seen: Set<Error> = new Set()): IErrorObject {
     if (!seen.has(error)) {
       seen.add(error);
     }
 
-    const errorObject: IErrorObject = {
-      nativeError: error,
-      name: error.name ?? "Error",
-      message: error.message,
-      stack: runtime.getErrorTrace(error),
-    };
+    const errorObject = setNativeError(
+      {
+        name: safeRead(error, "name") ?? "Error",
+        message: safeRead(error, "message"),
+        stack: runtime.getErrorTrace(error),
+      },
+      error,
+    ) as IErrorObject;
 
     if (depth >= this.maxErrorCauseDepth) {
       return errorObject;
     }
 
-    const causeValue = (error as { cause?: unknown }).cause;
+    const causeValue = safeRead(error, "cause");
     if (causeValue != null) {
-      const normalizedCause = toError(causeValue);
+      const normalizedCause = toError(causeValue, this.settings);
       if (!seen.has(normalizedCause)) {
         errorObject.cause = this._toErrorObject(normalizedCause, depth + 1, seen);
       }

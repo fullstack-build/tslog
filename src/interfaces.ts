@@ -53,6 +53,15 @@ export interface IPrettyLogStyles {
   errorMessage?: TStyle;
 }
 
+/**
+ * Which own properties of an error are printed next to `name`, `message`, `stack` and `cause`:
+ * - `"primitive"` (default): strings, numbers, booleans, bigints, `null` and dates, e.g. `code` or `status`.
+ * - `"all"`: every own enumerable property, objects included.
+ * - a list of names, e.g. `["code", "response"]`: only these, objects included.
+ * - `false`: none.
+ */
+export type TErrorFields = "primitive" | "all" | string[] | false;
+
 export interface ISettingsParam<LogObj> {
   /**
    * Output format.
@@ -109,6 +118,13 @@ export interface ISettingsParam<LogObj> {
    * @example { maskValuesRegEx: [/\b[A-Za-z0-9]{32,}\b/g] } // long token-like strings
    */
   maskValuesRegEx?: RegExp[];
+  /**
+   * Which own properties of an error are printed next to `name`, `message`, `stack` and `cause`, in JSON and pretty output,
+   * for a logged error as well as one nested in an object or in a `cause` chain. Default: `"primitive"`, because libraries
+   * attach whole objects to their errors. The mask settings apply.
+   * @example { errorFields: ["code", "response"] }
+   */
+  errorFields?: TErrorFields;
   /**  Prefix every log message of this logger. */
   prefix?: unknown[];
   /**  Array of attached Transports. Use Method `attachTransport` to attach transports. */
@@ -160,6 +176,7 @@ export interface ISettings<LogObj> extends ISettingsParam<LogObj> {
   maskPlaceholder: string;
   maskValuesOfKeys: string[];
   maskValuesOfKeysCaseInsensitive: boolean;
+  errorFields: TErrorFields;
   prefix: unknown[];
   attachedTransports: ((transportLogger: LogObj & ILogObjMeta) => void)[];
 }
@@ -192,7 +209,7 @@ export interface IErrorObject {
   name: string;
   /** Error message */
   message: string;
-  /** native Error object */
+  /** Native Error object. Not enumerable, so stringifying a log object does not print what a library attached to it. */
   nativeError: Error;
   /** Stack trace of the error */
   stack: IStackFrame[];

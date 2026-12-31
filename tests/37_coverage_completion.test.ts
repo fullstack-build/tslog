@@ -3,12 +3,12 @@ import { Logger } from "../src/index.js";
 import type { IMeta, ISettings } from "../src/interfaces.js";
 import { buildPrettyMeta } from "../src/internal/metaFormatting.js";
 import { findFirstExternalFrameIndex, pickCallerStackFrame } from "../src/internal/stackTrace.js";
+import { globalAny, isBun } from "./support/globals.js";
 
 // Surgical tests closing the last reachable branches across the runtime detection,
 // CSS styling, metaFormatting and stackTrace modules. Each asserts a real, observable behavior.
 
 describe("Coverage completion: runtime detection fallbacks", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -35,7 +35,7 @@ describe("Coverage completion: runtime detection fallbacks", () => {
     }
   });
 
-  test("node version falls back to process.version when versions.node is absent", () => {
+  test.skipIf(isBun)("node version falls back to process.version when versions.node is absent", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -50,7 +50,7 @@ describe("Coverage completion: runtime detection fallbacks", () => {
     expect(meta.runtimeVersion).toBe("v20.1.0");
   });
 
-  test("Bun hostname resolves from env.HOST when HOSTNAME is absent", () => {
+  test.skipIf(isBun)("Bun hostname resolves from env.HOST when HOSTNAME is absent", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -65,7 +65,7 @@ describe("Coverage completion: runtime detection fallbacks", () => {
     expect(meta.hostname).toBe("bun-host-from-host");
   });
 
-  test("Deno env.get throwing a permission error is caught while resolving hostname", () => {
+  test.skipIf(isBun)("Deno env.get throwing a permission error is caught while resolving hostname", () => {
     // resolveDenoHostname has no Deno.hostname() and no location, so it returns undefined and
     // detection falls through to getEnvironmentHostname, where Deno.env.get throws and is caught.
     delete globalAny.window;
@@ -91,7 +91,7 @@ describe("Coverage completion: runtime detection fallbacks", () => {
     expect(meta.hostname).toBe("unknown");
   });
 
-  test("Bun hostname resolves from env.COMPUTERNAME (Windows) as the last fallback", () => {
+  test.skipIf(isBun)("Bun hostname resolves from env.COMPUTERNAME (Windows) as the last fallback", () => {
     delete globalAny.window;
     delete globalAny.document;
     delete globalAny.Deno;
@@ -126,7 +126,6 @@ describe("Coverage completion: runtime detection fallbacks", () => {
 });
 
 describe("Coverage completion: CSS styling edge cases", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -254,7 +253,6 @@ describe("Coverage completion: metaFormatting branches", () => {
 });
 
 describe("Coverage completion: environment helpers", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -318,7 +316,6 @@ describe("Coverage completion: stackTrace branches", () => {
 });
 
 describe("Coverage completion: server stack parsing nuances (node)", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -361,7 +358,6 @@ describe("Coverage completion: server stack parsing nuances (node)", () => {
 });
 
 describe("Coverage completion: browser frame without a line number", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -417,7 +413,6 @@ describe("Coverage completion: error cause without a message", () => {
 });
 
 describe("Coverage completion: pretty template with an unknown placeholder (browser CSS)", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
@@ -468,7 +463,6 @@ describe("Coverage completion: mask placeholder edge cases", () => {
 });
 
 describe("Coverage completion: normalizeFilePath edge inputs", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {

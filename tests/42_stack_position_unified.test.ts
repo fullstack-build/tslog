@@ -1,12 +1,12 @@
 import { createLoggerEnvironment } from "../src/BaseLogger.js";
 import { Logger } from "../src/index.js";
 import type { IMeta } from "../src/interfaces.js";
+import { globalAny } from "./support/globals.js";
 
 // Unified code-position detection: auto-detection (NaN stackDepthLevel) resolves the caller
 // frame the same way across every runtime, replacing the previous hardcoded Safari 4 / other 5.
 
 describe("Unified caller detection across runtimes", () => {
-  const globalAny = globalThis as Record<string, unknown>;
   let saved: Record<string, unknown>;
 
   beforeEach(() => {
