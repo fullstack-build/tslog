@@ -6,6 +6,9 @@
   min-width: 0;
 }
 html {
+  /* Without this, Safari on iPhone enlarges long code lines. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   scroll-padding-top: 5rem;
   scroll-behavior: smooth;
   background: var(--bg);
@@ -118,8 +121,7 @@ button {
   border-bottom: 1px solid var(--rule);
 }
 
-.btn,
-.copy {
+.btn {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -137,28 +139,40 @@ button {
     translate 0.15s,
     box-shadow 0.25s;
 }
-.copy,
-.copy svg {
-  flex: none;
-}
-/* Room for the longer label, so nothing moves when it changes. */
+/* A quiet icon: the command is what matters. */
 .copy {
-  padding-inline-end: 0.7rem;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  transition: color 0.2s;
 }
+.copy:hover,
+.copied {
+  color: var(--ink);
+}
+.copy.failed {
+  color: #ef5350;
+}
+/* Only read aloud. The icon shows the rest. */
 .copy span {
-  min-width: 3.3em;
-  text-align: start;
+  position: absolute;
+  clip-path: inset(50%);
 }
 .pause span {
   min-width: 2.9em;
   text-align: start;
 }
-.btn:hover,
-.copy:hover {
+.btn:hover {
   box-shadow: 0 0 8px rgb(173 250 29 / 0.5), 0 0 34px rgb(173 250 29 / 0.3);
 }
-.btn:active,
-.copy:active {
+.btn:active {
   translate: 0 1px;
 }
 .i-done,
@@ -896,7 +910,8 @@ svg .r {
 }
 
 /* The same query decides in landing.ts whether scrolling drives the layers. */
-@media (min-width: 56.01rem) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 56.01rem) and (prefers-reduced-motion: no-preference),
+  (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
   .js .pipeline li {
     padding-block: 1.1rem 1.4rem;
   }
@@ -938,86 +953,181 @@ svg .r {
 .beats p {
   color: var(--mut);
 }
-/* The shop the two clicks come from. */
+/* The shop the two clicks come from: a light page in a browser window. */
 .shop {
   overflow: hidden;
   border: 1px solid var(--rule-2);
   border-radius: 10px;
-  background: var(--card-2);
+  background: #2a3244;
   pointer-events: none;
   user-select: none;
 }
-.shop .bar {
-  display: flex;
+.chrome {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 16rem) 3.5rem;
+  justify-content: space-between;
   align-items: center;
+  height: 1.8rem;
+  padding-inline: 0.7rem;
+}
+.lights {
+  display: flex;
   gap: 0.35rem;
-  padding: 0 0.8rem;
-  font-size: 0.75rem;
-  line-height: 1.6rem;
 }
-.shop .bar i {
-  width: 0.5rem;
-  height: 0.5rem;
+.lights i {
+  width: 0.55rem;
+  height: 0.55rem;
   border-radius: 50%;
-  background: #465066;
+  background: #ff5f57;
 }
-.shop .bar span {
-  margin-inline-start: 0.4rem;
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+.address {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #1a2030;
+  color: #c3cbdb;
+  font-size: 0.72rem;
+  line-height: 1.2rem;
+}
+.page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #f5f7fb;
+  color: #141a26;
+}
+.nav {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  padding-inline: 0.8rem;
+  border-bottom: 1px solid #dfe4ee;
+  color: #596377;
+  font-size: 0.75rem;
+  line-height: 1.75rem;
+}
+.nav b {
+  color: #141a26;
+  font-size: 0.85rem;
+}
+.nav svg {
+  margin-inline-start: auto;
+  color: #141a26;
 }
 .order {
   display: flex;
-  justify-content: space-between;
+  gap: 0.75rem;
   align-items: center;
-  height: 2.9rem;
-  padding-inline: 0.8rem 1.4rem;
-  font-size: 0.875rem;
-  color: var(--mut);
+  height: 4.4rem;
+  padding-inline: 0.8rem 1.6rem;
 }
-.order b {
-  margin-inline-end: 0.5rem;
-  color: var(--ink);
+.photo {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+}
+.item {
+  flex: 1;
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
+.item > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item b {
+  font-weight: 600;
+}
+.item span {
+  margin-inline-start: 0.25rem;
+  font-weight: 500;
+}
+.item small {
+  color: #596377;
+  font-size: 0.78rem;
 }
 .buy {
   position: relative;
-  padding-inline: 1.3rem;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
-  line-height: 1.8rem;
+  padding-inline: 1.5rem;
+  border-radius: 8px;
+  background: var(--in);
+  color: #04121a;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 2.1rem;
 }
+/* How often it was clicked. This stays, for anyone who missed the click. */
+.buy::before {
+  content: "2×";
+  position: absolute;
+  top: -0.5rem;
+  left: -0.75rem;
+  min-width: 1.6rem;
+  border-radius: 99px;
+  background: #141a26;
+  color: #fff;
+  font: 700 0.72rem/1.25rem var(--f-sans);
+  text-align: center;
+}
+/* Each click sends a wave through the whole shop. */
 .ring {
   position: absolute;
-  inset: 62% auto auto 80%;
-  width: 3.2rem;
-  height: 3.2rem;
-  margin: -1.6rem;
-  border: 2px solid var(--in);
+  z-index: -1;
+  inset: 55% auto auto 78%;
+  width: 40rem;
+  height: 40rem;
+  margin: -20rem;
+  border: 3px solid var(--in);
   border-radius: 50%;
+  background: color-mix(in srgb, var(--in) 45%, transparent);
   opacity: 0;
 }
 .cursor {
   position: absolute;
-  top: 55%;
-  left: 78%;
+  top: 30%;
+  left: 74%;
+  width: 1.75rem;
+  height: 2.1rem;
   fill: #fff;
   stroke: #000;
   stroke-width: 1.5;
 }
 @keyframes press {
-  40% {
-    transform: scale(0.92);
+  35% {
+    transform: scale(0.84);
+    background: #0a7fb0;
   }
 }
 @keyframes press-again {
-  40% {
-    transform: scale(0.92);
+  35% {
+    transform: scale(0.84);
+    background: #0a7fb0;
+  }
+}
+@keyframes flash {
+  20% {
+    border-color: var(--in);
+  }
+}
+@keyframes flash-again {
+  20% {
+    border-color: var(--in);
   }
 }
 @keyframes ring {
   from {
     opacity: 1;
-    transform: scale(0.2);
+    transform: scale(0.04);
   }
   to {
     opacity: 0;
@@ -1026,15 +1136,22 @@ svg .r {
 }
 /* Outside the pinned layout both clicks play once, when the shop comes into view. */
 .js .request:not(.live) .app:not(.wait) {
+  .shop {
+    animation: flash 0.9s 0.5s 2;
+  }
   .buy {
-    animation: press 0.3s 0.5s 2 alternate;
+    animation: press 0.9s 0.5s 2;
   }
   .ring {
-    animation: ring 0.6s 0.5s;
+    animation: ring 0.9s 0.5s;
   }
   .ring + .ring {
-    animation-delay: 1.2s;
+    animation-delay: 1.4s;
   }
+}
+/* Only a window on phones, where the code is taller than the screen. */
+.view {
+  display: contents;
 }
 .app {
   --lane: 0.75rem;
@@ -1333,24 +1450,8 @@ svg .r {
   }
 }
 /* The same query decides in landing.ts whether scrolling drives the requests. */
-@media (min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference) {
-  .js .request {
-    padding-top: 0;
-  }
-  .js .track {
-    height: 330vh;
-  }
-  .js .request .pin {
-    position: sticky;
-    top: 3.75rem;
-    grid-template: "head head" auto "cap cap" 1.75rem "app out" auto / minmax(0, 1fr) minmax(0, 1.35fr);
-    align-content: center;
-    gap: 1.1rem 2rem;
-    height: calc(100vh - 3.75rem);
-  }
-  .js .request h2 {
-    font-size: 2.5rem;
-  }
+@media (min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference),
+  (max-width: 63.99rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
   .live .cursor {
     transform: translate(calc((1 - var(--reach-buy, 0)) * -9rem), calc((1 - var(--reach-buy, 0)) * 0.4rem));
   }
@@ -1360,53 +1461,29 @@ svg .r {
     opacity: 0;
   }
   .live.click-1 .buy {
-    animation: press 0.3s;
+    animation: press 0.5s;
+  }
+  .live.click-1 .shop {
+    animation: flash 0.9s;
+  }
+  .live:not(.click-1) .buy::before {
+    opacity: 0;
+  }
+  .live:not(.click-2) .buy::before {
+    content: "1×";
   }
   .live.click-2 .buy {
-    animation: press-again 0.3s;
+    animation: press-again 0.5s;
+  }
+  .live.click-2 .shop {
+    animation: flash-again 0.9s;
   }
   .live.click-1 .ring:first-child,
   .live.click-2 .ring + .ring {
-    animation: ring 0.6s;
-  }
-  .js .static {
-    display: none;
-  }
-  .js .ticks {
-    grid-area: cap;
-    display: flex;
-    gap: 0.35rem;
-    align-self: center;
-  }
-  .ticks i {
-    width: 0.25rem;
-    height: 1.25rem;
-    border-radius: 2px;
-    background: var(--rule-2);
-    transition: background-color 0.3s;
+    animation: ring 0.9s;
   }
   .ticks i.now {
     background: var(--act);
-  }
-  .js .beats {
-    grid-area: cap;
-    align-self: center;
-    padding-inline-start: 4rem;
-    pointer-events: none;
-  }
-  .js .beats li {
-    grid-area: 1 / 1;
-    display: flex;
-    gap: 0.75rem;
-    align-items: baseline;
-    opacity: 0;
-    transition: opacity 0.25s;
-  }
-  .js .beats li.now {
-    opacity: 1;
-  }
-  .beats h3 {
-    flex: none;
   }
   .live .output .rec {
     opacity: 1;
@@ -1440,6 +1517,61 @@ svg .r {
   .live:not(.exact) .caller {
     background: transparent;
   }
+}
+@media (min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference) {
+  .js .request {
+    padding-top: 0;
+  }
+  .js .track {
+    height: 330vh;
+  }
+  .js .request .pin {
+    position: sticky;
+    top: 3.75rem;
+    grid-template: "head head" auto "cap cap" 1.75rem "app out" auto / minmax(0, 1fr) minmax(0, 1.35fr);
+    align-content: center;
+    gap: 1.1rem 2rem;
+    height: calc(100vh - 3.75rem);
+  }
+  .js .request h2 {
+    font-size: 2.5rem;
+  }
+  .js .static {
+    display: none;
+  }
+  .js .ticks {
+    grid-area: cap;
+    display: flex;
+    gap: 0.35rem;
+    align-self: center;
+  }
+  .ticks i {
+    width: 0.25rem;
+    height: 1.25rem;
+    border-radius: 2px;
+    background: var(--rule-2);
+    transition: background-color 0.3s;
+  }
+  .js .beats {
+    grid-area: cap;
+    align-self: center;
+    padding-inline-start: 4rem;
+    pointer-events: none;
+  }
+  .js .beats li {
+    grid-area: 1 / 1;
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .js .beats li.now {
+    opacity: 1;
+  }
+  .beats h3 {
+    flex: none;
+  }
   .js .link {
     position: absolute;
     inset: 0;
@@ -1463,7 +1595,114 @@ svg .r {
   }
 }
 
-/* On lower screens the shop is one row. */
+/* Phones and upright tablets: the heading scrolls away, then the caption, the code and the output share the screen.
+   The code and the output are windows, and the script moves what is inside them. */
+@media (max-width: 63.99rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
+  .js .track {
+    height: 480svh;
+  }
+  .js .request .pin {
+    --room: calc(100svh - 3.75rem);
+    position: sticky;
+    top: calc(3.75rem - var(--head, 12rem));
+    display: grid;
+    grid-template: "head" auto "ticks" 3px "cap" auto "app" minmax(0, 1.1fr) "out" minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 0.8rem;
+    height: calc(var(--head, 12rem) + var(--room));
+    padding-bottom: 1rem;
+  }
+  .js .request .head {
+    margin-bottom: 1rem;
+  }
+  .js .ticks {
+    grid-area: ticks;
+    display: flex;
+    gap: 0.35rem;
+  }
+  .ticks i {
+    flex: 1;
+    border-radius: 2px;
+    background: var(--rule-2);
+    transition: background-color 0.3s;
+  }
+  .js .beats {
+    grid-area: cap;
+    align-content: start;
+  }
+  .js .beats li {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .js .beats li.now {
+    opacity: 1;
+  }
+  .js .view {
+    grid-area: app;
+    display: block;
+    overflow: hidden;
+    mask: linear-gradient(#000 calc(100% - 1.5rem), transparent);
+  }
+  .js .output {
+    grid-area: out;
+  }
+  .js .output .bar {
+    position: relative;
+    z-index: 1;
+    padding-block: 0.4rem;
+    background: var(--term);
+  }
+  .js .output pre {
+    padding-block: 0.6rem;
+    font-size: 0.75rem;
+  }
+  .live :is(.app, .output pre) {
+    transition: translate 0.45s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .js .lane {
+    margin-inline-start: 3px;
+  }
+  /* No room for names here: each request is a dot on its line. */
+  .live .pill {
+    position: absolute;
+    top: -5px;
+    left: -5px;
+    display: block;
+    width: 10px;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--tone);
+    box-shadow: 0 0 10px var(--tone);
+    color: transparent;
+    transform: translateY(var(--y, 0));
+    transition:
+      transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 0.6s;
+  }
+}
+
+/* On the narrowest phones the text needs the room of the picture. */
+@media (max-width: 22.5rem) {
+  .photo {
+    display: none;
+  }
+}
+/* Where there is less height, the shop loses its menu. */
+@media (min-width: 72rem) and (min-height: 48rem) and (max-height: 55rem) and (prefers-reduced-motion: no-preference),
+  (max-width: 63.99rem) and (min-height: 32rem) and (max-height: 42rem) and (prefers-reduced-motion: no-preference) {
+  .js .nav {
+    display: none;
+  }
+  .js .order {
+    height: 3.3rem;
+  }
+  .js .photo {
+    width: 2.3rem;
+    height: 2.3rem;
+  }
+}
+/* On the lowest pinned screens it is one row. */
 @media (min-width: 72rem) and (min-height: 48rem) and (max-height: 51rem) and (prefers-reduced-motion: no-preference) {
   .js .request .pin {
     row-gap: 0.8rem;
@@ -1471,22 +1710,34 @@ svg .r {
   .js .shop {
     display: grid;
     grid-template-columns: auto 1fr;
-    align-items: center;
   }
-  .js .shop .bar {
-    padding-inline-end: 0;
-    border: 0;
+  .js .chrome {
+    display: flex;
+    height: auto;
   }
-  .js .shop .bar span {
+  .js .address {
     display: none;
   }
   .js .order {
     height: 2.4rem;
   }
+  .js .photo {
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+  .js .item small {
+    display: none;
+  }
+  .js .buy {
+    line-height: 1.7rem;
+  }
+  .js .buy::before {
+    top: -0.2rem;
+  }
 }
 
 /* On taller screens the pinned picture grows with the room it has. */
-@media (min-width: 80rem) and (min-height: 57rem) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 80rem) and (min-height: 61rem) and (prefers-reduced-motion: no-preference) {
   .js .request .file pre {
     font-size: 0.8rem;
     line-height: 1.4rem;
@@ -1838,6 +2089,16 @@ footer li a:hover {
   .bench {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* The output is below the code here, so it waits until the reader gets there. */
+  .demo {
+    --typed: 0.2s !important;
+  }
+  .stage:not(.read) .demo :is(.rec, mark) {
+    animation-play-state: paused !important;
+  }
+  .stage:not(.read) .demo .line.point {
+    animation-play-state: running, paused !important;
+  }
   .pipeline .wrap {
     gap: 1.25rem;
   }
@@ -1860,6 +2121,48 @@ footer li a:hover {
   footer p {
     grid-column: 1 / -1;
     max-width: none;
+  }
+}
+/* The stack stays above the text. It is closed, except above the layer being read. */
+@media (max-width: 56rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
+  .js .pipeline .wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  .js .stack {
+    --open: 56px;
+    position: sticky;
+    top: 3.75rem;
+    z-index: 1;
+    flex: none;
+    height: min(38svh, 19rem);
+    padding-block: 0.75rem;
+    overflow: hidden;
+    background: var(--bar);
+    box-shadow: 0 0.75rem 0.75rem var(--bar);
+  }
+  .js .slab {
+    transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .js .slab.down {
+    --drop: var(--open);
+  }
+  /* More room above the last layer, so the destinations on it can be read. */
+  .js .slab.down.now[data-slab="4"] {
+    --drop: calc(var(--open) + 28px);
+  }
+  .js .guide {
+    transform: scaleY(calc((120 + min(var(--now, 0), 1) * 56 + max(var(--now, 0) - 3, 0) * 28) / 432));
+    transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .js .beam {
+    transform: scaleY(calc((var(--now, 0) * 30 + min(var(--now, 0), 1) * 56 + max(var(--now, 0) - 3, 0) * 28) / 432));
+  }
+  .js .pipeline ol {
+    margin-top: 0;
+  }
+  .js .pipeline li:first-child {
+    border: 0;
   }
 }
 @media (max-width: 36rem) {
@@ -1900,8 +2203,28 @@ footer li a:hover {
   .card {
     padding: 1.1rem;
   }
-  .window pre {
-    font-size: 0.8rem;
+  .window pre,
+  .sample pre,
+  .pipeline li pre,
+  .out pre {
+    font-size: 0.75rem;
+  }
+  /* Long lines wrap with an indent, so nothing is cut off. */
+  .source .line,
+  .sample .line {
+    padding-inline-start: calc(1.1rem + 4ch);
+    text-indent: -4ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sample .line {
+    display: inline-block;
+    width: 100%;
+    padding-inline-start: 4ch;
+  }
+  .pipeline li pre {
+    padding-inline: 0.8rem;
+    white-space: pre-wrap;
   }
   .scene {
     padding-inline: 1rem;
@@ -1916,16 +2239,6 @@ footer li a:hover {
   .install .logos img {
     width: 0.875rem;
     height: 0.875rem;
-  }
-  /* Just the icon, so the command keeps the width. */
-  .js .way .copy {
-    justify-content: center;
-    width: 2.75rem;
-    padding: 0;
-  }
-  .way .copy span {
-    position: absolute;
-    clip-path: inset(50%);
   }
 }
 

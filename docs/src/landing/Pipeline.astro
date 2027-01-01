@@ -12,7 +12,7 @@ const steps = [
   {
     name: "Record",
     text: "Message, level, time and your fields become one flat object. The request id is added here too.",
-    code: `{ "message": "placing order", "level": "INFO", …\n  "id": "${id}", "card": "${card}",\n  "_logMeta": { … <em>"requestId": "${meta.requestId}"</em>,\n    "region": "${meta.region}" } }`,
+    code: `{ "message": "placing order", "level": "INFO",\n  "id": "${id}", "card": "${card}", …\n  "_logMeta": { … <em>"requestId": "${meta.requestId}"</em>,\n    "region": "${meta.region}" } }`,
   },
   { name: "Transports", text: "Each destination has its own level and format. If one throws, your app keeps running.", code: 'log.attachTransport(\n  <em>fileTransport({ path: "app.log" })</em>\n)' },
 ];
