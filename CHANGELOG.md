@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [5.5.3] - Unreleased
+
+### Fixed
+- **The `tslog` command line tool** ignored `--level` when it was given a fractional or negative number, such as `--level 3.5` for a custom level between `info` and `warn`, and printed every line. Thanks @baimocn. (#413)
+
 ## [5.5.2] - 2026-12-31
 
 This release contains security fixes, so please update. It also brings back error text that was missing from some log lines.
