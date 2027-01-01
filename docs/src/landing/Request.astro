@@ -23,6 +23,11 @@ const files = [
 for (const [, file, line] of captures.request.matchAll(/src\/(\w+)\.ts:(\d+)/g)) {
   if (!files.some((f) => f.file === file && f.lines.includes(Number(line)))) throw new Error(`src/${file}.ts:${line} is in the output but on no card.`);
 }
+// On phones the story is read downwards, so the way back gets its own cards.
+const back = [
+  { file: "middleware", lines: [15] },
+  { file: "checkout", lines: [12] },
+].map((b) => ({ ...b, code: (files.find((f) => f.file === b.file)?.source.split("\n")[b.lines[0] - 1] ?? "").trim() }));
 const numbered = (file: string, lines: number[]) => [
   {
     line(node: { properties: Record<string, unknown> }, i: number) {
@@ -39,6 +44,8 @@ const records = toRecords(captures.request, ["src/db.ts:9"]).map((html) => ({
     .replace(/^(?:<span[^>]*>)?(req_\d)(?:<\/span>)?(.*?)\t(.*?)\t/, '<span class="id">$1</span><span class="lvl">$2</span><span class="at">$3</span> ')
     .replace("src/orders.ts:12", '<span class="caller">src/orders.ts:12</span>'),
 }));
+// The small window on phones shows one row per record.
+const rows = records.map((r) => ({ ...r, html: r.html.split("\n")[0] }));
 // The green line starts at the first line of the second request.
 const start = records.findIndex((r) => r.id === "2");
 
@@ -49,6 +56,8 @@ const beats = [
   ["Pick out its lines.", "Search for req_2. These seven lines are its whole path, from the click to the database and back."],
   ["Go to the line.", "The stack names the call that failed, src/db.ts:9, and the line in orders.ts that made it."],
 ];
+// On phones each caption stands above the file it talks about.
+const above: Record<string, number> = { middleware: 1, db: 2 };
 ---
 
 <section class="request" id="request">
@@ -65,6 +74,7 @@ const beats = [
         <div class="rail" aria-hidden="true">
           {[1, 2].map((n) => <div class={`lane lane-${n}`}><i class="reach"></i><b class="pill">req_{n}</b></div>)}
         </div>
+        <div class="caption"><h3>{beats[0][0]}</h3><p>{beats[0][1]} The green line follows the second click, req_2.</p></div>
         <div class="shop" data-stop aria-hidden="true">
           <p class="chrome">
             <span class="lights"><i></i><i></i><i></i></span>
@@ -80,13 +90,27 @@ const beats = [
           </div>
         </div>
         {files.map((f) => (
+          <Fragment>
+          {above[f.file] && <div class="caption"><h3>{beats[above[f.file]][0]}</h3><p>{beats[above[f.file]][1]}</p></div>}
           <div class="file" data-stop>
             <p class="bar"><b>{f.file}.ts</b><span>{f.role}</span></p>
             <Code code={f.code} lang="ts" theme="css-variables" transformers={numbered(f.file, f.lines)} />
           </div>
+          </Fragment>
         ))}
         <p class="driver" data-stop><b>node:sqlite</b><span>Database driver, not your code</span></p>
-      </div></div>
+        {back.map((b) => (
+          <div class="file back">
+            <p class="bar"><b>{b.file}.ts</b><span>On the way back</span></p>
+            <Code code={b.code} lang="ts" theme="css-variables" transformers={numbered(b.file, b.lines)} />
+          </div>
+        ))}
+      </div>
+        <div class="latest" aria-hidden="true"><div class="term">
+          <p class="bar">Browser console and server output</p>
+          <div class="rows"><div>{rows.map((r) => <p class="row" data-req={r.id} set:html={r.html} />)}</div></div>
+        </div></div>
+      </div>
       <ol class="beats after" start="4">{beats.slice(3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
       <div class="term output">
         <p class="bar">Browser console and server output</p>
