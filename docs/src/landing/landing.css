@@ -1149,9 +1149,14 @@ svg .r {
     animation-delay: 1.4s;
   }
 }
-/* Only a window on phones, where the code is taller than the screen. */
 .view {
   display: contents;
+}
+/* Only for phones, see below. */
+.caption,
+.back,
+.latest {
+  display: none;
 }
 .app {
   --lane: 0.75rem;
@@ -1595,90 +1600,156 @@ svg .r {
   }
 }
 
-/* Phones and upright tablets: the heading scrolls away, then the caption, the code and the output share the screen.
-   The code and the output are windows, and the script moves what is inside them. */
+/* Phones and upright tablets: nothing is pinned or moved here except by the reader's own scrolling.
+   The captions stand between the files, a dot runs down beside them, and the newest log lines stay at the bottom. */
 @media (max-width: 63.99rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
-  .js .track {
-    height: 480svh;
-  }
-  .js .request .pin {
-    --room: calc(100svh - 3.75rem);
-    position: sticky;
-    top: calc(3.75rem - var(--head, 12rem));
-    display: grid;
-    grid-template: "head" auto "ticks" 3px "cap" auto "app" minmax(0, 1.1fr) "out" minmax(0, 1fr) / minmax(0, 1fr);
-    gap: 0.8rem;
-    height: calc(var(--head, 12rem) + var(--room));
-    padding-bottom: 1rem;
-  }
-  .js .request .head {
-    margin-bottom: 1rem;
-  }
-  .js .ticks {
-    grid-area: ticks;
-    display: flex;
-    gap: 0.35rem;
-  }
-  .ticks i {
-    flex: 1;
-    border-radius: 2px;
-    background: var(--rule-2);
-    transition: background-color 0.3s;
-  }
-  .js .beats {
-    grid-area: cap;
-    align-content: start;
-  }
-  .js .beats li {
-    grid-area: 1 / 1;
-    opacity: 0;
-    transition: opacity 0.25s;
-  }
-  .js .beats li.now {
-    opacity: 1;
-  }
   .js .view {
-    grid-area: app;
     display: block;
-    overflow: hidden;
-    mask: linear-gradient(#000 calc(100% - 1.5rem), transparent);
+  }
+  .js .before {
+    display: none;
+  }
+  .js .app {
+    gap: 0.9rem;
+  }
+  .js .caption {
+    display: grid;
+    gap: 0.25rem;
+    padding-block: 1.25rem 0.25rem;
+  }
+  .js .rail + .caption {
+    padding-top: 0;
+  }
+  .caption h3 {
+    font-size: 1.0625rem;
+  }
+  .caption p {
+    color: var(--mut);
+  }
+  .js .back {
+    display: block;
+  }
+  .js .request .file .bar span {
+    display: block;
+  }
+  /* The last two captions stand around the whole output. */
+  .js .after {
+    display: contents;
+  }
+  .js .after li {
+    order: 1;
   }
   .js .output {
-    grid-area: out;
+    order: 2;
   }
-  .js .output .bar {
-    position: relative;
-    z-index: 1;
-    padding-block: 0.4rem;
-    background: var(--term);
+  .js .after li:last-child {
+    order: 3;
   }
-  .js .output pre {
-    padding-block: 0.6rem;
-    font-size: 0.75rem;
+  .js .after li:first-child {
+    margin-top: 1.5rem;
   }
-  .live :is(.app, .output pre) {
-    transition: translate 0.45s cubic-bezier(0.3, 0, 0.2, 1);
+
+  /* One line: the browser moves the dot by itself, so it can't lag behind the page. */
+  .js .lane-1 {
+    display: none;
   }
-  .js .lane {
-    margin-inline-start: 3px;
+  .js .rail {
+    bottom: 0.5rem;
+    clip-path: inset(0 -1rem);
   }
-  /* No room for names here: each request is a dot on its line. */
-  .live .pill {
-    position: absolute;
-    top: -5px;
-    left: -5px;
+  .js .lane-2 {
+    left: 0.6rem;
+  }
+  .js .lane-2 .reach {
+    background: var(--rule-2);
+    transform: none;
+  }
+  .js .lane-2 .pill {
+    position: sticky;
+    top: 46svh;
     display: block;
-    width: 10px;
-    height: 10px;
-    overflow: hidden;
+    width: 11px;
+    height: 11px;
+    margin-inline-start: -5.5px;
     border-radius: 50%;
-    background: var(--tone);
-    box-shadow: 0 0 10px var(--tone);
-    color: transparent;
-    transform: translateY(var(--y, 0));
+    background: var(--act);
+    box-shadow: 0 0 10px var(--act);
+    font-size: 0;
     transition:
-      transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
-      background-color 0.6s;
+      background-color 0.4s,
+      box-shadow 0.4s;
+  }
+  .js .pill::before {
+    content: "";
+    position: absolute;
+    bottom: 50%;
+    left: calc(50% - 0.75px);
+    width: 1.5px;
+    height: 400rem;
+    background: var(--act);
+  }
+  .live.failed .lane-2 .pill {
+    background: #ef5350;
+    box-shadow: 0 0 10px #ef5350;
+  }
+
+  /* The newest log lines, one row each. Safari on iPhone continues the strip they stand on behind its floating bar,
+     but only if the strip is as wide as the screen and touches its lower edge. */
+  .js .latest {
+    --row: 1.35rem;
+    --shown: 6;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: block;
+    margin: 1rem -1.25rem 0;
+    padding: 0 1.25rem 0.6rem;
+    background: var(--bg);
+    box-shadow: 0 -0.5rem 1rem var(--bg);
+    transition: opacity 0.3s;
+  }
+  .latest .term {
+    overflow: hidden;
+    border: 1px solid var(--rule-2);
+    border-radius: 12px;
+  }
+  .live:not(.click-1) .latest {
+    opacity: 0;
+  }
+  .latest .bar {
+    padding-block: 0.35rem;
+  }
+  .latest .rows {
+    overflow: hidden;
+    height: calc(var(--shown) * var(--row));
+    margin-block: 0.3rem;
+    padding-inline: 0.8rem;
+    font: 0.75rem / var(--row) var(--f-mono);
+    mask: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
+  }
+  .latest .rows > div {
+    transform: translateY(calc(max(var(--count, 0) - var(--shown), 0) * -1 * var(--row)));
+    transition: transform 0.3s;
+  }
+  .row {
+    height: var(--row);
+    white-space: pre;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .row.on {
+    opacity: 1;
+  }
+  .row .lvl {
+    display: inline-block;
+    min-width: 8ch;
+  }
+  .row[data-req="1"],
+  .row[data-req="1"] * {
+    color: var(--faint);
+  }
+  .row[data-req="2"] .id {
+    color: var(--act);
   }
 }
 

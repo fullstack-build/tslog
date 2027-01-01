@@ -137,23 +137,20 @@ const seen = new IntersectionObserver((entries) => {
 });
 for (const drawing of all(".runtimes")) seen.observe(drawing);
 
-// ── Request: scrolling moves two requests through the files. Everything follows from one number, so it also runs backwards.
+// ── Request: on a wide screen the section is pinned and scrolling moves two requests through the files.
+// On a phone it scrolls like any other part of the page, and one request is followed down through them.
 const request = pick(".request");
 const track = pick(".track", request);
 const app = pick(".app", request);
-const records = all(".rec", request);
+const records = all(".output .rec", request);
 const lanes = all(".lane", request);
 const beats = all(".beats li", request);
 const ticks = all(".ticks i", request);
 const pin = pick(".pin", request);
-const view = pick(".view", request);
 const output = pick(".output", request);
-const printed = pick("pre", output);
-const pinned = matchMedia(
-  "(min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference), (max-width: 63.99rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference)",
-);
-// Below this width the code and the output are windows that follow the request.
-const follows = matchMedia("(max-width: 63.99rem)");
+const sources = all("[data-src]", app);
+const pinned = matchMedia("(min-width: 72rem) and (min-height: 48rem) and (prefers-reduced-motion: no-preference)");
+const flowing = matchMedia("(max-width: 63.99rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference)");
 // One entry per moment: scroll position, caption, how far each request is and has been (0 is the shop, 6 the driver).
 const moments: [from: number, beat: number, at: [number, number], reach: [number, number]][] = [
   [0, 0, [0, 0], [0, 0]],
@@ -173,58 +170,19 @@ const moments: [from: number, beat: number, at: [number, number], reach: [number
   [0.76, 3, [1, 1], [6, 6]],
   [0.87, 4, [1, 1], [6, 6]],
 ];
-const sources = all("[data-src]", app);
 let moment = -1;
 let stops: number[] = [];
 let stick = 60;
 /** How far the pinned part has scrolled through its track, 0 to 1. */
 const scrolled = (box = track.getBoundingClientRect()) => (stick - box.top) / (box.height - pin.offsetHeight);
-/** Where a window of this height has to look so that `y` is in its middle. */
-const centered = (y: number, height: number, content: number) => Math.min(0, Math.max(height - content, height / 2 - y));
-const sourceOf = (index: number) =>
-  index === 0 ? sources[0].dataset.src : records[index - 1]?.querySelector(".at")?.textContent?.replace(/^src\/(\w+)\.ts/, "$1");
-let codeAt: number[] = [];
-let outputAt: number[] = [];
-let markAt = 0;
-function measureWindows() {
-  if (!follows.matches) {
-    pin.style.removeProperty("--head");
-    codeAt = [];
-    app.style.removeProperty("translate");
-    printed.style.removeProperty("translate");
-    return;
+const sourceOf = (record?: Element) => record?.querySelector(".at")?.textContent?.replace(/^src\/(\w+)\.ts/, "$1");
+function light(line: string | undefined, bad: boolean) {
+  for (const row of sources) {
+    row.classList.toggle("lit", row.dataset.src === line);
+    row.classList.toggle("bad-line", bad);
   }
-  // The heading scrolls away before the rest is pinned.
-  pin.style.setProperty("--head", `${pick(".ticks", pin).offsetTop - 14}px`);
-  const top = app.getBoundingClientRect().top;
-  const middle = (el: Element, from: number) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - from;
-  const room = output.getBoundingClientRect().bottom - pick(".bar", output).getBoundingClientRect().bottom;
-  const start = printed.getBoundingClientRect().top;
-  codeAt = moments.map((_, i) => {
-    const row = sources.find((r) => r.dataset.src === (i === moments.length - 1 ? "db:9" : sourceOf(Math.min(i, records.length))));
-    if (i === 0 || !row) return 0;
-    // Both clicks happen in the shop, at the top. Only move as far as the lit line needs.
-    if (i === 1 || i === 3) return Math.min(0, view.clientHeight - (row.getBoundingClientRect().bottom - top) - 28);
-    return centered(middle(row, top), view.clientHeight, app.offsetHeight);
-  });
-  // Like a terminal: the newest line is at the bottom. One that is taller than the window starts at its top.
-  outputAt = moments.map((_, i) => {
-    const box = records[Math.min(i, records.length) - 1]?.getBoundingClientRect();
-    if (!box) return 0;
-    return Math.min(0, Math.max(room - (box.bottom - start) - 12, 8 - (box.top - start)));
-  });
-  markAt = centered(middle(pick("mark", printed), start), room, printed.offsetHeight);
-}
-function follow(progress: number) {
-  if (!codeAt.length) return;
-  const [joined, exact] = [moments[14][0], moments[15][0]];
-  // Once the lines are picked out, scrolling reads through them from the first one.
-  const reading = Math.min(1, Math.max(0, (progress - joined) / (exact - joined))) * markAt;
-  app.style.translate = `0 ${codeAt[moment]}px`;
-  printed.style.translate = `0 ${moment < 14 ? outputAt[moment] : reading}px`;
 }
 function measure() {
-  measureWindows();
   stick = Number.parseFloat(getComputedStyle(pin).top) || 0;
   const top = app.getBoundingClientRect().top;
   stops = all("[data-stop]", app).map((s) => s.getBoundingClientRect().top - top + 14);
@@ -247,8 +205,6 @@ function showMoment(index: number) {
   if (index === moment) return;
   moment = index;
   const [, beat, at, reach] = moments[index];
-  // The log line that has just appeared names the source line that wrote it.
-  const line = sourceOf(index);
   const last = stops[stops.length - 1];
   lanes.forEach((lane, i) => {
     lane.style.setProperty("--y", `${stops[at[i]]}px`);
@@ -263,10 +219,8 @@ function showMoment(index: number) {
   ticks.forEach((t, i) => {
     t.classList.toggle("now", i === beat);
   });
-  for (const row of sources) {
-    row.classList.toggle("lit", row.dataset.src === line);
-    row.classList.toggle("bad-line", index === 11 || index === 13);
-  }
+  // The log line that has just appeared names the source line that wrote it.
+  light(index === 0 ? sources[0].dataset.src : sourceOf(records[index - 1]), index === 11 || index === 13);
   // The visitor clicks twice. Each click starts a request.
   request.classList.toggle("click-1", index >= 1);
   request.classList.toggle("click-2", index >= 3);
@@ -275,7 +229,6 @@ function showMoment(index: number) {
   request.classList.toggle("exact", index >= 15);
 }
 function followRequest() {
-  if (!pinned.matches) return;
   const progress = scrolled();
   // The cursor reaches the button just before the first click.
   request.style.setProperty("--reach-buy", Math.min(1, Math.max(0, (progress + 0.12) / 0.15)).toFixed(3));
@@ -285,17 +238,69 @@ function followRequest() {
       moments.findLastIndex(([from]) => progress >= from),
     ),
   );
-  follow(progress);
+}
+
+// The phone version. The page does all the moving: a dot stays at one height, and each line lights up when it gets there.
+const buy = pick(".buy", app);
+const latest = pick(".latest .rows", request);
+const rows = pick("div", latest);
+const second = (line: string) => records.findIndex((r) => r.dataset.req === "2" && sourceOf(r) === line) + 1;
+/** What the dot passes on its way down: where, the line to light up, and how many log lines there are by then. */
+const path: { el: Element; line: string; count: number; early?: number }[] = [
+  { el: buy, line: "checkout:9", count: 1, early: 90 },
+  { el: buy, line: "checkout:9", count: second("checkout:9"), early: 20 },
+  ...["middleware:12", "auth:7", "orders:9"].map((line) => ({ el: pick(`[data-src="${line}"]`, app), line, count: second(line) })),
+  { el: pick('[data-src="db:9"]', app), line: "db:9", count: second("db:12") - 1 },
+  { el: pick(".driver", app), line: "db:12", count: second("db:12") },
+  ...["middleware:15", "checkout:12"].map((line) => ({ el: pick(`.back [data-src="${line}"]`, app), line, count: second(line) })),
+];
+const failure = path.findIndex((p) => p.line === "db:12") + 1;
+let passes: number[] = [];
+let dotAt = 0;
+let step = -1;
+function measurePath() {
+  const top = app.getBoundingClientRect().top;
+  dotAt = Number.parseFloat(getComputedStyle(pick(".lane-2 .pill", app)).top) || innerHeight * 0.46;
+  passes = path.map(({ el, early = 0 }) => {
+    const box = el.getBoundingClientRect();
+    return box.top + box.height / 2 - top - early;
+  });
+}
+function followPath() {
+  const at = dotAt - app.getBoundingClientRect().top;
+  request.style.setProperty("--reach-buy", Math.min(1, Math.max(0, 1 - (passes[0] - at) / 140)).toFixed(3));
+  // The whole output follows below the files, with one request picked out and then the line that failed.
+  request.classList.toggle("joined", output.getBoundingClientRect().top < innerHeight * 0.6);
+  request.classList.toggle("exact", pick("mark", output).getBoundingClientRect().top < innerHeight * 0.7);
+  const now = passes.findLastIndex((y) => at >= y) + 1;
+  if (now === step) return;
+  step = now;
+  const { line, count } = path[now - 1] ?? { line: undefined, count: 0 };
+  light(line, now === failure || now === path.length);
+  request.classList.toggle("click-1", now >= 1);
+  request.classList.toggle("click-2", now >= 2);
+  request.classList.toggle("failed", now >= failure);
+  // Like a terminal: rows are only added, and the newest one is at the bottom.
+  [...rows.children].forEach((row, i) => {
+    row.classList.toggle("on", i < count);
+  });
+  rows.style.setProperty("--count", String(count));
 }
 function setRequest() {
-  request.classList.toggle("live", pinned.matches);
+  request.classList.toggle("live", pinned.matches || flowing.matches);
   moment = -1;
+  step = -1;
   if (pinned.matches) {
     measure();
     return followRequest();
   }
-  for (const el of [...lanes, app, printed]) el.removeAttribute("style");
-  for (const el of all(".lit, .bad-line", request)) el.classList.remove("lit", "bad-line");
+  for (const lane of lanes) lane.removeAttribute("style");
+  for (const record of records) record.classList.add("on");
+  if (flowing.matches) {
+    measurePath();
+    return followPath();
+  }
+  light(undefined, false);
 }
 // Pinning changes the height of this section, so a resize or rotation puts the reader back where they were.
 let reading = 0;
@@ -306,7 +311,7 @@ const remember = () => {
   reading = pinned.matches ? scrolled(box) : (60 - box.top) / box.height;
   below = next.getBoundingClientRect().top;
 };
-pinned.addEventListener("change", () => {
+function keepPlace() {
   const [progress, offset] = [reading, below];
   setRequest();
   if (progress <= 0) return;
@@ -314,9 +319,10 @@ pinned.addEventListener("change", () => {
   let move = next.getBoundingClientRect().top - offset;
   if (progress <= 1) move = pinned.matches ? box.top - stick + progress * (box.height - pin.offsetHeight) : app.getBoundingClientRect().top - 80;
   scrollBy({ top: move, behavior: "instant" });
-});
+}
+for (const query of [pinned, flowing]) query.addEventListener("change", keepPlace);
 document.fonts.ready.then(setRequest);
-if (!pinned.matches && !still.matches) {
+if (!pinned.matches && !flowing.matches && !still.matches) {
   const draw = new IntersectionObserver(
     (entries) => {
       for (const { isIntersecting, target } of entries) if (isIntersecting) target.classList.remove("wait");
@@ -373,7 +379,8 @@ addEventListener(
     requestAnimationFrame(() => {
       queued = false;
       remember();
-      followRequest();
+      if (pinned.matches) followRequest();
+      else if (flowing.matches) followPath();
       followLine();
     });
   },
