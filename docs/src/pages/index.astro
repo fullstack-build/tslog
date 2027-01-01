@@ -44,7 +44,9 @@ const footer = [
     <meta property="og:description" content={description} />
     <meta property="og:image" content={new URL("/assets/share.png", Astro.site)} />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script is:inline>
       // The docs used to live on this page. Send old deep links such as /#masking-secrets to /docs/.
       if (location.hash && !["#demo", "#request", "#hello", "#runtimes", "#how", "#playground", "#faq", "#main"].includes(location.hash)) location.replace("/docs/" + location.hash);

@@ -228,7 +228,8 @@ export function createCliFormatter(options: CliOptions = {}): CliFormatter {
   // `resolveLogLevelId` tolerates any string (case-insensitive name lookup; unknown -> undefined), so a
   //  free-form CLI value like "warn" resolves; the cast just widens the lowercase string to `TLogLevel`.
   const minLevel = typeof options.minLevel === "string" ? parseLevelValue(options.minLevel) : options.minLevel;
-  const minLevelId = minLevel != null ? (resolveLogLevelId(minLevel as TLogLevel, settings.customLevels) ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY;
+  const minLevelId =
+    minLevel != null ? (resolveLogLevelId(minLevel as TLogLevel, settings.customLevels) ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY;
 
   const prettyFormatLine = runtime.prettyFormatLine.bind(runtime) as (args: unknown[], meta: IMeta | undefined, settings: ISettings<unknown>) => string;
 

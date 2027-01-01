@@ -8,6 +8,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "tslog",
+      favicon: "/icon.svg",
       disable404Route: true,
       description:
         "Beautiful logging experience for TypeScript and JavaScript.",
@@ -35,6 +36,8 @@ export default defineConfig({
         "./src/styles/custom.css",
       ],
       head: [
+        { tag: "link", attrs: { rel: "icon", href: "/favicon.ico", sizes: "32x32" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
         { tag: "meta", attrs: { property: "og:image", content: "https://tslog.js.org/assets/share.png" } },
       ],
     }),

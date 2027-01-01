@@ -61,16 +61,23 @@ const beats = [
       </div>
       <div class="ticks" aria-hidden="true">{beats.map(() => <i></i>)}</div>
       <ol class="beats before">{beats.slice(0, 3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
-      <div class="app">
+      <div class="view"><div class="app">
         <div class="rail" aria-hidden="true">
           {[1, 2].map((n) => <div class={`lane lane-${n}`}><i class="reach"></i><b class="pill">req_{n}</b></div>)}
         </div>
         <div class="shop" data-stop aria-hidden="true">
-          <p class="bar"><i></i><i></i><i></i><span>shop.example/checkout</span></p>
-          <p class="order">
-            <span><b>Order ord_42</b> Card 4242</span>
-            <span class="buy">Buy<i class="ring"></i><i class="ring"></i><svg class="cursor" viewBox="0 0 20 24" width="20" height="24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" /></svg></span>
+          <p class="chrome">
+            <span class="lights"><i></i><i></i><i></i></span>
+            <span class="address"><svg viewBox="0 0 12 12" width="9" height="9"><path d="M3.5 5V3.8a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="currentColor" stroke-width="1.4" /><rect x="2" y="5" width="8" height="6" rx="1.4" fill="currentColor" /></svg>shop.example/checkout</span>
           </p>
+          <div class="page">
+            <p class="nav"><b>Shop</b><span>Bags</span><span>Tents</span><span>Bottles</span><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1 2h2l1.8 8h7.4L14 4.5H3.6" /><circle cx="5.6" cy="13" r="1" /><circle cx="11.4" cy="13" r="1" /></svg></p>
+            <div class="order">
+              <svg class="photo" viewBox="0 0 48 48"><rect width="48" height="48" rx="7" fill="#dbe4f3" /><path d="M19 12a5 5 0 0 1 10 0" fill="none" stroke="#8f3f16" stroke-width="2.4" /><path d="M13 22c0-7 4-11 11-11s11 4 11 11v15a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3z" fill="#e8743b" /><path d="M13 22c0-7 4-11 11-11s11 4 11 11c-6 3-16 3-22 0z" fill="#c85a25" /><rect x="17" y="28" width="14" height="9" rx="2" fill="#f3935f" /><path d="M24 22v5" stroke="#ffe1cf" stroke-width="2.4" stroke-linecap="round" /></svg>
+              <p class="item"><b>Backpack <span>$59.90</span></b><small>ord_42, card 4242</small></p>
+              <span class="buy">Buy<i class="ring"></i><i class="ring"></i><svg class="cursor" viewBox="0 0 20 24" width="20" height="24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" /></svg></span>
+            </div>
+          </div>
         </div>
         {files.map((f) => (
           <div class="file" data-stop>
@@ -79,7 +86,7 @@ const beats = [
           </div>
         ))}
         <p class="driver" data-stop><b>node:sqlite</b><span>Database driver, not your code</span></p>
-      </div>
+      </div></div>
       <ol class="beats after" start="4">{beats.slice(3).map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}</ol>
       <div class="term output">
         <p class="bar">Browser console and server output</p>
